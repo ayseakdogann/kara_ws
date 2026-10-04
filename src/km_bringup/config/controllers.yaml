@@ -1,0 +1,37 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 100
+    use_sim_time: true
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    ackermann_steering_controller:
+      type: ackermann_steering_controller/AckermannSteeringController
+
+ackermann_steering_controller:
+  ros__parameters:
+    use_sim_time: true
+
+    # Hangi eklemleri sürüyoruz (URDF'deki adlarla birebir)
+    front_wheels_names: [front_l_steer_joint, front_r_steer_joint]  # direksiyon
+    rear_wheels_names: [rear_l_joint, rear_r_joint]                 # çekiş
+    front_steering: true
+
+    # Araç geometrisi (URDF'den)
+    wheelbase: 1.10
+    front_wheel_track: 0.91
+    rear_wheel_track: 0.91
+    front_wheels_radius: 0.2575
+    rear_wheels_radius: 0.2575
+
+    # Odometri
+    open_loop: false          # gerçek tekerlek hızlarını geri besleme olarak kullan
+    position_feedback: false  # geri besleme: hız (konum değil)
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    enable_odom_tf: false     # odom->base TF'ini sonra EKF yayınlayacak
+
+    # Komut
+    use_stamped_vel: false    # Twist (zaman damgasız) dinle
+    reference_timeout: 0.5    # 0.5 sn komut gelmezse referansı sıfırla
