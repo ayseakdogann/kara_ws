@@ -6,8 +6,8 @@ import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.node import Node
-from std_msgs.msg import Bool
-from std_srvs.srv import Trigger
+from std_msgs.msg import Bool, String  # String: durum yayını için
+from std_srvs.srv import SetBool, Trigger  # SetBool: mod servisi için
 
 
 def clamp(value, low, high):
@@ -44,21 +44,35 @@ class SafetyNode(Node):
         # Döngüde her seferinde hesaplamamak için önceden: |ω| ≤ |v| · bu_oran
         self.yaw_per_vel = math.tan(steer) / wheelbase
 
+        self.declare_parameter('status_rate_hz', 5.0)    # durum yayını frekansı
+        self.declare_parameter('stop_vel', 0.01)         # bu hızın altı "durmuş" sayılır
+        status_rate = self.get_parameter('status_rate_hz').value
+        self.stop_vel = self.get_parameter('stop_vel').value
+
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
         self.v_out = 0.0          # en son gönderdiğimiz hız (rampa buradan devam eder)
+        self.w_out = 0.0          # en son gönderdiğimiz dönüş hızı (durum yayını için)
 
-        # Son gelen manuel komut ve geliş zamanı. None = hiç komut gelmedi.
+        # Her kaynağın son komutu ve geliş zamanı. None = hiç komut gelmedi.
         self.manual_cmd = Twist()
         self.manual_stamp = None
+        self.auto_cmd = Twist()
+        self.auto_stamp = None
+
+        self.auto_mode = False  # False = MANUAL, True = AUTO. Başlangıç: MANUAL
         self.timed_out = True   # başlangıçta komut yok sayılır -> araç durur
         self.estop = False      # True = acil duruş kilitli, sadece reset servisi kaldırır
 
         self.create_subscription(Twist, 'cmd_vel_manual', self.manual_cb, 10)
+        self.create_subscription(Twist, 'cmd_vel_auto', self.auto_cb, 10)
         self.create_subscription(Bool, 'safety/estop', self.estop_cb, 10)
         self.create_service(Trigger, 'safety/reset', self.reset_cb)
+        self.create_service(SetBool, 'safety/set_mode', self.set_mode_cb)
 
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_out', 10)
+        self.status_pub = self.create_publisher(String, 'safety/status', 10)
         self.create_timer(1.0 / rate_hz, self.loop)
+        self.create_timer(1.0 / status_rate, self.publish_status)
 
         self.get_logger().info(f'safety_node başladı: {rate_hz} Hz, timeout {timeout} s')
 
@@ -66,6 +80,23 @@ class SafetyNode(Node):
         # Callback sadece kaydeder; karar vermek döngünün işi.
         self.manual_cmd = msg
         self.manual_stamp = self.get_clock().now()
+
+    def auto_cb(self, msg):
+        self.auto_cmd = msg
+        self.auto_stamp = self.get_clock().now()
+
+    def mode_name(self):
+        return 'AUTO' if self.auto_mode else 'MANUAL'
+
+    def active_input(self):
+        # Sadece seçili moddaki kaynak dikkate alınır; diğeri tamamen yok sayılır.
+        if self.auto_mode:
+            return self.auto_cmd, self.auto_stamp
+        return self.manual_cmd, self.manual_stamp
+
+    def is_fresh(self, stamp):
+        # Komut cmd_timeout'tan daha yeni mi? (watchdog'un kalbi)
+        return stamp is not None and self.get_clock().now() - stamp < self.cmd_timeout
 
     def estop_cb(self, msg):
         # Sadece "bas" sinyali dinlenir; False mesajı e-stop'u KALDIRMAZ (kilitlenme).
@@ -80,10 +111,10 @@ class SafetyNode(Node):
             return response
 
         # Hareket komutu hâlâ geliyorsa reset'i reddet: araç reset anında fırlamasın.
-        fresh = (self.manual_stamp is not None
-                 and self.get_clock().now() - self.manual_stamp < self.cmd_timeout)
-        moving = self.manual_cmd.linear.x != 0.0 or self.manual_cmd.angular.z != 0.0
-        if fresh and moving:
+        cmd, stamp = self.active_input()
+        moving = cmd.linear.x != 0.0 or cmd.angular.z != 0.0
+        if self.is_fresh(stamp) and moving:
+
             response.success = False
             response.message = 'Reddedildi: hareket komutu geliyor, önce komutu bırak'
             self.get_logger().warn(response.message)
@@ -95,10 +126,28 @@ class SafetyNode(Node):
         self.get_logger().info(response.message)
         return response
 
+    def set_mode_cb(self, request, response):
+        if request.data == self.auto_mode:
+            response.success = True
+            response.message = f'Zaten {self.mode_name()} modda'
+            return response
+
+        # Güvenli geçiş: kontrol sadece araç dururken el değiştirir.
+        if abs(self.v_out) > self.stop_vel:
+            response.success = False
+            response.message = 'Reddedildi: araç hareket ediyor, önce durdur'
+            self.get_logger().warn(response.message)
+            return response
+
+        self.auto_mode = request.data
+        response.success = True
+        response.message = f'Mod değişti -> {self.mode_name()}'
+        self.get_logger().info(response.message)
+        return response
+
     def loop(self):
-        now = self.get_clock().now()
-        fresh = (self.manual_stamp is not None
-                 and now - self.manual_stamp < self.cmd_timeout)
+        cmd, stamp = self.active_input()
+        fresh = self.is_fresh(stamp)
 
         # Durum değiştiğinde bir kez log bas (her döngüde basarsak terminal dolar).
         if not fresh and not self.timed_out:
@@ -110,12 +159,13 @@ class SafetyNode(Node):
         # E-stop her şeyden önce gelir: rampa yok, anında sıfır.
         if self.estop:
             self.v_out = 0.0          # reset sonrası rampa sıfırdan başlasın
+            self.w_out = 0.0
             self.cmd_pub.publish(Twist())
             return
 
         # Hedef: taze komut varsa o, yoksa dur.
-        target_v = self.manual_cmd.linear.x if fresh else 0.0
-        target_w = self.manual_cmd.angular.z if fresh else 0.0
+        target_v = cmd.linear.x if fresh else 0.0
+        target_w = cmd.angular.z if fresh else 0.0
 
         # [1] Hız limiti
         target_v = clamp(target_v, -self.max_rev, self.max_vel)
@@ -125,11 +175,11 @@ class SafetyNode(Node):
 
         # [3] Direksiyon limiti: rampalanmış hıza göre ω'yı kırp (v≈0 ise ω=0 olur)
         w_max = abs(self.v_out) * self.yaw_per_vel
-        w_out = clamp(target_w, -w_max, w_max)
+        self.w_out = clamp(target_w, -w_max, w_max)
 
         out = Twist()
         out.linear.x = self.v_out
-        out.angular.z = w_out
+        out.angular.z = self.w_out
         self.cmd_pub.publish(out)
 
     def ramp(self, current, target):
@@ -137,6 +187,13 @@ class SafetyNode(Node):
         speeding_up = abs(target) > abs(current) and current * target >= 0
         limit = (self.max_accel if speeding_up else self.max_decel) * self.dt
         return current + clamp(target - current, -limit, limit)
+
+    def publish_status(self):
+        msg = String()
+        msg.data = (f'mode={self.mode_name()} estop={self.estop} '
+                    f'cmd={"TIMEOUT" if self.timed_out else "OK"} '
+                    f'v={self.v_out:.2f} w={self.w_out:.2f}')
+        self.status_pub.publish(msg)
 
 
 def main(args=None):
