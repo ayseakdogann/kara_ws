@@ -13,9 +13,10 @@ ackermann_steering_controller:
   ros__parameters:
     use_sim_time: true
 
-    # Hangi eklemleri sürüyoruz (URDF'deki adlarla birebir)
-    front_wheels_names: [front_l_steer_joint, front_r_steer_joint]  # direksiyon
-    rear_wheels_names: [rear_l_joint, rear_r_joint]                 # çekiş
+    # SIRA ÖNEMLİ: controller [sağ, sol] bekliyor (deneyle doğrulandı, bkz. CLAUDE.md)
+    front_wheels_names: [front_r_steer_joint, front_l_steer_joint]  # direksiyon
+    rear_wheels_names: [rear_r_joint, rear_l_joint]                 # çekiş
+
     front_steering: true
 
     # Araç geometrisi (URDF'den)

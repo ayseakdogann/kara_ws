@@ -30,7 +30,8 @@ class SafetyNode(Node):
         self.declare_parameter('max_reverse_vel', 0.5)     # geri azami hız (pozitif yaz)
         self.declare_parameter('max_accel', 0.8)           # hızlanma limiti
         self.declare_parameter('max_decel', 1.5)           # frenleme limiti
-        self.declare_parameter('max_steering_angle', 0.55)  # fiziksel sınır 0.6, pay bıraktık
+        # Sanal (bisiklet) açı. İç teker daha çok döner: 0.47 -> iç teker 0.57 (eklem sınırı 0.6)
+        self.declare_parameter('max_steering_angle', 0.47)
         self.declare_parameter('wheelbase', 1.10)          # dingil mesafesi (URDF'den)
         self.max_vel = self.get_parameter('max_linear_vel').value
         self.max_rev = self.get_parameter('max_reverse_vel').value
