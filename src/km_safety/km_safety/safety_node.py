@@ -6,6 +6,8 @@ import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.node import Node
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
 
 
 def clamp(value, low, high):
@@ -49,8 +51,12 @@ class SafetyNode(Node):
         self.manual_cmd = Twist()
         self.manual_stamp = None
         self.timed_out = True   # başlangıçta komut yok sayılır -> araç durur
+        self.estop = False      # True = acil duruş kilitli, sadece reset servisi kaldırır
 
         self.create_subscription(Twist, 'cmd_vel_manual', self.manual_cb, 10)
+        self.create_subscription(Bool, 'safety/estop', self.estop_cb, 10)
+        self.create_service(Trigger, 'safety/reset', self.reset_cb)
+
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_out', 10)
         self.create_timer(1.0 / rate_hz, self.loop)
 
@@ -60,6 +66,34 @@ class SafetyNode(Node):
         # Callback sadece kaydeder; karar vermek döngünün işi.
         self.manual_cmd = msg
         self.manual_stamp = self.get_clock().now()
+
+    def estop_cb(self, msg):
+        # Sadece "bas" sinyali dinlenir; False mesajı e-stop'u KALDIRMAZ (kilitlenme).
+        if msg.data and not self.estop:
+            self.estop = True
+            self.get_logger().error('ACİL DURUŞ! Araç durduruldu, /safety/reset bekleniyor')
+
+    def reset_cb(self, request, response):
+        if not self.estop:
+            response.success = True
+            response.message = 'E-stop zaten kapalı'
+            return response
+
+        # Hareket komutu hâlâ geliyorsa reset'i reddet: araç reset anında fırlamasın.
+        fresh = (self.manual_stamp is not None
+                 and self.get_clock().now() - self.manual_stamp < self.cmd_timeout)
+        moving = self.manual_cmd.linear.x != 0.0 or self.manual_cmd.angular.z != 0.0
+        if fresh and moving:
+            response.success = False
+            response.message = 'Reddedildi: hareket komutu geliyor, önce komutu bırak'
+            self.get_logger().warn(response.message)
+            return response
+
+        self.estop = False
+        response.success = True
+        response.message = 'E-stop kaldırıldı'
+        self.get_logger().info(response.message)
+        return response
 
     def loop(self):
         now = self.get_clock().now()
@@ -72,6 +106,12 @@ class SafetyNode(Node):
         elif fresh and self.timed_out:
             self.get_logger().info('Komut alınıyor -> sürüş serbest')
         self.timed_out = not fresh
+
+        # E-stop her şeyden önce gelir: rampa yok, anında sıfır.
+        if self.estop:
+            self.v_out = 0.0          # reset sonrası rampa sıfırdan başlasın
+            self.cmd_pub.publish(Twist())
+            return
 
         # Hedef: taze komut varsa o, yoksa dur.
         target_v = self.manual_cmd.linear.x if fresh else 0.0
