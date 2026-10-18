@@ -3,7 +3,7 @@
 import math
 
 import rclpy
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import Twist, TwistStamped
 from rclpy.duration import Duration
 from rclpy.node import Node
 from std_msgs.msg import Bool, String  # String: durum yayını için
@@ -48,6 +48,8 @@ class SafetyNode(Node):
         self.declare_parameter('stop_vel', 0.01)         # bu hızın altı "durmuş" sayılır
         status_rate = self.get_parameter('status_rate_hz').value
         self.stop_vel = self.get_parameter('stop_vel').value
+        self.declare_parameter('base_frame', 'base_footprint')  # çıkış komutunun çerçevesi
+        self.base_frame = self.get_parameter('base_frame').value
 
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
         self.v_out = 0.0          # en son gönderdiğimiz hız (rampa buradan devam eder)
@@ -70,7 +72,8 @@ class SafetyNode(Node):
         self.create_service(Trigger, 'safety/reset', self.reset_cb)
         self.create_service(SetBool, 'safety/set_mode', self.set_mode_cb)
 
-        self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_out', 10)
+        # Çıkış zaman damgalı: controller'ın güncel arayüzü TwistStamped bekliyor.
+        self.cmd_pub = self.create_publisher(TwistStamped, 'cmd_vel_out', 10)
         self.status_pub = self.create_publisher(String, 'safety/status', 10)
         self.create_timer(1.0 / rate_hz, self.loop)
         self.create_timer(1.0 / status_rate, self.publish_status)
@@ -162,7 +165,7 @@ class SafetyNode(Node):
             self.v_out = 0.0          # reset sonrası rampa sıfırdan başlasın
             self.curv = 0.0
             self.w_out = 0.0
-            self.cmd_pub.publish(Twist())
+            self.send(0.0, 0.0)
             return
 
         # Hedef hız: taze komut varsa o, yoksa dur.
@@ -182,10 +185,15 @@ class SafetyNode(Node):
         # [3] Direksiyon limiti eğrilik üzerinde, sonra ω = κ · v_out (v=0 ise ω=0)
         self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
         self.w_out = self.curv * self.v_out
+        self.send(self.v_out, self.w_out)
 
-        out = Twist()
-        out.linear.x = self.v_out
-        out.angular.z = self.w_out
+    def send(self, v, w):
+        # Controller'a giden TEK yayın noktası. Damga: komutun üretildiği an (sim zamanı).
+        out = TwistStamped()
+        out.header.stamp = self.get_clock().now().to_msg()
+        out.header.frame_id = self.base_frame
+        out.twist.linear.x = v
+        out.twist.angular.z = w
         self.cmd_pub.publish(out)
 
     def ramp(self, current, target):

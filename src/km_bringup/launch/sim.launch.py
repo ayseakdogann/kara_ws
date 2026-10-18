@@ -74,7 +74,7 @@ def generate_launch_description():
     safety = Node(
         package='km_safety', executable='safety_node', name='safety_node', output='screen',
         parameters=[safety_yaml, {'use_sim_time': True}],
-        remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference_unstamped')])
+        remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference')])
 
     # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
     panel = Node(
