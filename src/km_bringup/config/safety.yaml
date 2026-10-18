@@ -1,0 +1,17 @@
+# safety_node parametreleri. Birimler: m/s, m/s², rad, m, sn, Hz.
+# Kodda aynı adlı varsayılanlar var; bu dosya onları ezer.
+safety_node:              # node adıyla BİREBİR aynı olmalı, yoksa sessizce yok sayılır
+  ros__parameters:
+    rate_hz: 50.0           # güvenlik döngüsü
+    cmd_timeout: 0.3        # watchdog: komut kaynağı 20 Hz yayınlamalı (50 ms << 0.3 s)
+    status_rate_hz: 5.0     # /safety/status frekansı
+
+    max_linear_vel: 1.5     # ileri azami hız
+    max_reverse_vel: 0.5    # geri azami hız (pozitif yaz)
+    max_accel: 0.8          # yumuşak kalkış: RWD patinajını ve odometri hatasını azaltır
+    max_decel: 1.5          # güçlü fren: 1.5 m/s'den ~0.75 m'de durur
+    stop_vel: 0.01          # bu hızın altı "durmuş" (mod geçişi için)
+
+    # Sanal (bisiklet) açı. 0.47 -> iç teker 0.57 rad (eklem sınırı 0.6).
+    max_steering_angle: 0.47
+    wheelbase: 1.10         # controllers.yaml ile AYNI olmalı

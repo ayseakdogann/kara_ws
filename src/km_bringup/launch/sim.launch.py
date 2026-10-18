@@ -20,6 +20,7 @@ def generate_launch_description():
     xacro_file = os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
     controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
+    safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -65,6 +66,12 @@ def generate_launch_description():
         arguments=['ackermann_steering_controller',
                    '--controller-manager', '/controller_manager'])
 
+    # Güvenlik kapısı: controller'ın girişine SADECE bu node yazar.
+    safety = Node(
+        package='km_safety', executable='safety_node', name='safety_node', output='screen',
+        parameters=[safety_yaml, {'use_sim_time': True}],
+        remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference_unstamped')])
+
     # Sırayla: araç doğar -> joint_state_broadcaster -> ackermann controller
     start_jsb = RegisterEventHandler(
         OnProcessExit(target_action=spawn, on_exit=[joint_state_broadcaster]))
@@ -73,4 +80,4 @@ def generate_launch_description():
                       on_exit=[ackermann_controller]))
 
     return LaunchDescription(
-        [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann])
+        [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann, safety])
