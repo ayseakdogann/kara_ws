@@ -1,0 +1,15 @@
+# Sürüş paneli (km_teleop/drive_panel) parametreleri. Birimler: m/s, rad, rad/s, m, Hz.
+# Panel sadece istek üretir; asıl sınırları safety_node uygular (safety.yaml).
+teleop_panel:             # node adıyla BİREBİR aynı olmalı
+  ros__parameters:
+    publish_rate_hz: 20.0       # sabit yayın: 50 ms aralık << safety cmd_timeout 0.3 s
+
+    max_forward_speed: 1.5      # Q/E hız seviyesinin üst sınırı (safety max_linear_vel ile aynı)
+    max_reverse_speed: 0.5      # geri vites üst sınırı (safety max_reverse_vel ile aynı)
+    default_speed: 0.6          # açılışta seçili hız seviyesi
+    speed_step: 0.1             # Q/E ile seviye adımı
+
+    max_steering_angle: 0.47    # sanal açı, safety ile AYNI (iç teker 0.57 rad)
+    steer_rate: 0.8             # A/D basılıyken açı değişim hızı: 0 -> tam ~0.6 s
+    steer_return_rate: 1.5      # bırakınca ortalanma hızı: tam -> 0 ~0.3 s
+    wheelbase: 1.10             # controllers.yaml ve safety.yaml ile AYNI

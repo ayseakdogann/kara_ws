@@ -6,6 +6,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             RegisterEventHandler, SetEnvironmentVariable)
+from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -21,6 +22,7 @@ def generate_launch_description():
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
     controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
     safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
+    teleop_yaml = os.path.join(bringup_share, 'config', 'teleop.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -32,6 +34,8 @@ def generate_launch_description():
     spawn_defaults = {'x': '2.0', 'y': '-0.5', 'z': '0.05', 'yaw': '3.14159'}
     declared = [DeclareLaunchArgument(k, default_value=v)
                 for k, v in spawn_defaults.items()]
+    declared.append(DeclareLaunchArgument(
+        'panel', default_value='true', description='Sürüş panelini aç (otonom koşuda false)'))
 
     # xacro -> duz URDF. Verilen dosya degismez, sadece cikti temizlenir:
     # gazebo_ros2_control URDF'yi YAML parametresi olarak okuyor ve
@@ -72,6 +76,12 @@ def generate_launch_description():
         parameters=[safety_yaml, {'use_sim_time': True}],
         remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference_unstamped')])
 
+    # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
+    panel = Node(
+        package='km_teleop', executable='drive_panel', name='teleop_panel', output='screen',
+        parameters=[teleop_yaml, {'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('panel')))
+
     # Sırayla: araç doğar -> joint_state_broadcaster -> ackermann controller
     start_jsb = RegisterEventHandler(
         OnProcessExit(target_action=spawn, on_exit=[joint_state_broadcaster]))
@@ -80,4 +90,5 @@ def generate_launch_description():
                       on_exit=[ackermann_controller]))
 
     return LaunchDescription(
-        [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann, safety])
+        [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann,
+         safety, panel])
