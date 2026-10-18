@@ -41,8 +41,8 @@ class SafetyNode(Node):
         self.max_decel = self.get_parameter('max_decel').value
         steer = self.get_parameter('max_steering_angle').value
         wheelbase = self.get_parameter('wheelbase').value
-        # Döngüde her seferinde hesaplamamak için önceden: |ω| ≤ |v| · bu_oran
-        self.yaw_per_vel = math.tan(steer) / wheelbase
+        # Azami eğrilik κ_max = tan(δ_max) / L  (1/m). |κ| ≤ κ_max <=> direksiyon ≤ δ_max
+        self.max_curv = math.tan(steer) / wheelbase
 
         self.declare_parameter('status_rate_hz', 5.0)    # durum yayını frekansı
         self.declare_parameter('stop_vel', 0.01)         # bu hızın altı "durmuş" sayılır
@@ -52,6 +52,7 @@ class SafetyNode(Node):
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
         self.v_out = 0.0          # en son gönderdiğimiz hız (rampa buradan devam eder)
         self.w_out = 0.0          # en son gönderdiğimiz dönüş hızı (durum yayını için)
+        self.curv = 0.0           # son geçerli eğrilik κ = ω/v (1/m); fren sırasında korunur
 
         # Her kaynağın son komutu ve geliş zamanı. None = hiç komut gelmedi.
         self.manual_cmd = Twist()
@@ -159,13 +160,18 @@ class SafetyNode(Node):
         # E-stop her şeyden önce gelir: rampa yok, anında sıfır.
         if self.estop:
             self.v_out = 0.0          # reset sonrası rampa sıfırdan başlasın
+            self.curv = 0.0
             self.w_out = 0.0
             self.cmd_pub.publish(Twist())
             return
 
-        # Hedef: taze komut varsa o, yoksa dur.
+        # Hedef hız: taze komut varsa o, yoksa dur.
         target_v = cmd.linear.x if fresh else 0.0
-        target_w = cmd.angular.z if fresh else 0.0
+
+        # Eğrilik κ = ω/v: direksiyon açısının karşılığı, hızdan bağımsız.
+        # Komut v≈0 (fren) ya da watchdog ise son κ korunur: araç aynı yay üzerinde durur.
+        if fresh and abs(cmd.linear.x) > self.stop_vel:
+            self.curv = cmd.angular.z / cmd.linear.x
 
         # [1] Hız limiti
         target_v = clamp(target_v, -self.max_rev, self.max_vel)
@@ -173,9 +179,9 @@ class SafetyNode(Node):
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
         self.v_out = self.ramp(self.v_out, target_v)
 
-        # [3] Direksiyon limiti: rampalanmış hıza göre ω'yı kırp (v≈0 ise ω=0 olur)
-        w_max = abs(self.v_out) * self.yaw_per_vel
-        self.w_out = clamp(target_w, -w_max, w_max)
+        # [3] Direksiyon limiti eğrilik üzerinde, sonra ω = κ · v_out (v=0 ise ω=0)
+        self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
+        self.w_out = self.curv * self.v_out
 
         out = Twist()
         out.linear.x = self.v_out
