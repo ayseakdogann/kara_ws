@@ -23,6 +23,7 @@ def generate_launch_description():
     controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
     safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
     teleop_yaml = os.path.join(bringup_share, 'config', 'teleop.yaml')
+    gazebo_yaml = os.path.join(bringup_share, 'config', 'gazebo_params.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -52,7 +53,9 @@ def generate_launch_description():
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(gazebo_share, 'launch', 'gazebo.launch.py')),
-        launch_arguments={'world': world_file, 'verbose': 'true'}.items())
+        # params_file: /clock 100 Hz (varsayılan 10 Hz sim saatli timer'ları yavaşlatıyordu)
+        launch_arguments={'world': world_file, 'verbose': 'true',
+                          'params_file': gazebo_yaml}.items())
 
     spawn = Node(
         package='gazebo_ros', executable='spawn_entity.py', output='screen',

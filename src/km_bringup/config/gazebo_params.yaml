@@ -1,0 +1,6 @@
+# Gazebo'nun ROS tarafı (gazebo_ros_init eklentisi) parametreleri.
+gazebo:
+  ros__parameters:
+    # /clock yayın hızı. Varsayılan 10 Hz: use_sim_time kullanan node'ların timer'ları ancak saat
+    # ilerleyince tetiklenir, 10 Hz'de 50 Hz'lik safety döngüsü ~20 Hz'e düşüyordu (19 Ekim bulgusu).
+    publish_rate: 100.0

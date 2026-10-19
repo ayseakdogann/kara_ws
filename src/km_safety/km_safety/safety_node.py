@@ -52,6 +52,7 @@ class SafetyNode(Node):
         self.base_frame = self.get_parameter('base_frame').value
 
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
+        self.last_tick = None
         self.v_out = 0.0          # en son gönderdiğimiz hız (rampa buradan devam eder)
         self.w_out = 0.0          # en son gönderdiğimiz dönüş hızı (durum yayını için)
         self.curv = 0.0           # son geçerli eğrilik κ = ω/v (1/m); fren sırasında korunur
@@ -150,6 +151,16 @@ class SafetyNode(Node):
         return response
 
     def loop(self):
+        # Gerçek geçen süre: timer tam periyotla çalışmayabilir (sim saati adımlı, CPU yoğun).
+        now = self.get_clock().now()
+        if self.last_tick is None:
+            dt = self.dt                                    # ilk döngü: nominal
+        else:
+            dt = (now - self.last_tick).nanoseconds * 1e-9  # saniyeye çevir
+        self.last_tick = now
+        # Saat zıplamasına (duraklatma, reset) karşı: hız bir anda fırlamasın.
+        dt = clamp(dt, 0.0, 5.0 * self.dt)
+
         cmd, stamp = self.active_input()
         fresh = self.is_fresh(stamp)
 
@@ -180,7 +191,7 @@ class SafetyNode(Node):
         target_v = clamp(target_v, -self.max_rev, self.max_vel)
 
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
-        self.v_out = self.ramp(self.v_out, target_v)
+        self.v_out = self.ramp(self.v_out, target_v, dt)
 
         # [3] Direksiyon limiti eğrilik üzerinde, sonra ω = κ · v_out (v=0 ise ω=0)
         self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
@@ -196,10 +207,10 @@ class SafetyNode(Node):
         out.twist.angular.z = w
         self.cmd_pub.publish(out)
 
-    def ramp(self, current, target):
+    def ramp(self, current, target, dt):
         # Hız büyüklüğü artıyorsa hızlanma, azalıyorsa ya da yön değişiyorsa frenleme.
         speeding_up = abs(target) > abs(current) and current * target >= 0
-        limit = (self.max_accel if speeding_up else self.max_decel) * self.dt
+        limit = (self.max_accel if speeding_up else self.max_decel) * dt
         return current + clamp(target - current, -limit, limit)
 
     def publish_status(self):
