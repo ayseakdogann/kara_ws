@@ -2,3 +2,6 @@ build/
 install/
 log/
 .vscode/browse.vc.db*
+
+# rosbag kayıtları büyük; git dışında tutulur, teslimde ayrıca verilir
+bags/
