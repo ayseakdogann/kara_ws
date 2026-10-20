@@ -4,7 +4,7 @@ import re
 import xacro
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction,
                             RegisterEventHandler, SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
@@ -13,12 +13,28 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+def robot_state_publisher(context, xacro_file, controllers_yaml):
+    """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false)."""
+    lidar = LaunchConfiguration('lidar').perform(context)
+    doc = xacro.process_file(xacro_file, mappings={'controllers_yaml': controllers_yaml,
+                                                   'lidar': lidar})
+    # Verilen dosya değişmez, sadece çıktı temizlenir: gazebo_ros2_control URDF'yi YAML
+    # parametresi olarak okuyor ve yorum satırlarındaki ': ' gibi karakterlerde patlıyor.
+    robot_description = re.sub(r'<!--.*?-->', '', doc.toxml(), flags=re.DOTALL)
+    return [Node(
+        package='robot_state_publisher', executable='robot_state_publisher',
+        name='robot_state_publisher', output='screen',
+        parameters=[{'robot_description': robot_description, 'use_sim_time': True}])]
+
+
 def generate_launch_description():
     base_share = get_package_share_directory('karamuhafiz_base')
     bringup_share = get_package_share_directory('km_bringup')
     gazebo_share = get_package_share_directory('gazebo_ros')
 
-    xacro_file = os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')
+    # Verilen model + LiDAR (km_description; verilen dosyayı DEĞİŞTİRMEDEN içe alır)
+    xacro_file = os.path.join(get_package_share_directory('km_description'), 'urdf',
+                              'karamuhafiz_lidar.urdf.xacro')
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
     controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
     safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
@@ -38,25 +54,21 @@ def generate_launch_description():
                 for k, v in spawn_defaults.items()]
     declared.append(DeclareLaunchArgument(
         'panel', default_value='true', description='Sürüş panelini aç (otonom koşuda false)'))
+    declared.append(DeclareLaunchArgument(
+        'lidar', default_value='true', description='LiDAR ekle (false: araç verildiği hâliyle)'))
+    declared.append(DeclareLaunchArgument(
+        'gui', default_value='true', description='Gazebo penceresini aç (false: sadece fizik)'))
 
-    # xacro -> duz URDF. Verilen dosya degismez, sadece cikti temizlenir:
-    # gazebo_ros2_control URDF'yi YAML parametresi olarak okuyor ve
-    # yorum satirlarindaki ': ' gibi karakterlerde patliyor.
-    doc = xacro.process_file(xacro_file, mappings={'controllers_yaml': controllers_yaml})
-    robot_description = re.sub(r'<!--.*?-->', '', doc.toxml(), flags=re.DOTALL)
-
-    rsp = Node(
-        package='robot_state_publisher', executable='robot_state_publisher',
-        name='robot_state_publisher', output='screen',
-        parameters=[{'robot_description': robot_description,
-                     'use_sim_time': True}])
+    rsp = OpaqueFunction(function=robot_state_publisher,
+                         args=[xacro_file, controllers_yaml])
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(gazebo_share, 'launch', 'gazebo.launch.py')),
         # params_file: /clock 100 Hz (varsayılan 10 Hz sim saatli timer'ları yavaşlatıyordu)
         launch_arguments={'world': world_file, 'verbose': 'true',
-                          'params_file': gazebo_yaml}.items())
+                          'params_file': gazebo_yaml,
+                          'gui': LaunchConfiguration('gui')}.items())
 
     spawn = Node(
         package='gazebo_ros', executable='spawn_entity.py', output='screen',

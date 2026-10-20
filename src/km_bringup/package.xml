@@ -7,6 +7,7 @@
   <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <exec_depend>karamuhafiz_base</exec_depend>
+  <exec_depend>km_description</exec_depend>
   <exec_depend>km_safety</exec_depend>
   <exec_depend>km_teleop</exec_depend>
   <exec_depend>km_localization</exec_depend>
