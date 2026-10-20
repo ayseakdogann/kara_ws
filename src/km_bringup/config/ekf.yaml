@@ -1,0 +1,30 @@
+# robot_localization EKF ayarları. Durum vektörü sırası (config listeleri için):
+#   x, y, z,  roll, pitch, yaw,  vx, vy, vz,  vroll, vpitch, vyaw,  ax, ay, az
+ekf_local:                      # node adıyla BİREBİR aynı
+  ros__parameters:
+    frequency: 50.0             # tahmin yayın hızı (Hz)
+    sensor_timeout: 0.1         # bu kadar sn ölçüm gelmezse sadece tahminle devam
+    two_d_mode: false           # 3D: 2D ile ölçüldü, RMS 0.81 vs 0.79 (eşit); eğim bilgisi için 3D
+    publish_tf: true            # odom -> base_footprint TF'ini bu node yayınlar
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom           # yerel EKF: kayabilir ama pürüzsüz çerçeve
+
+    # Tekerlek odometrisi: SADECE hızlar (konumu kayıyor, Humble poz kovaryansı yazmıyor)
+    odom0: /ackermann_steering_controller/odometry
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,     # vx, vy (=0: araç yana gidemez)
+                   false, false, true,      # vyaw
+                   false, false, false]
+
+    # IMU: yönelim (mutlak, sim'de kusursuz) + jiroskop. İvme şimdilik yok (gürültülü).
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  true,  true,  true,       # roll, pitch, yaw
+                  false, false, false,
+                  true,  true,  true,       # vroll, vpitch, vyaw
+                  false, false, false]
+    imu0_remove_gravitational_acceleration: true
