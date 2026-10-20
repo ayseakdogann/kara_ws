@@ -24,6 +24,7 @@ def generate_launch_description():
     safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
     teleop_yaml = os.path.join(bringup_share, 'config', 'teleop.yaml')
     gazebo_yaml = os.path.join(bringup_share, 'config', 'gazebo_params.yaml')
+    ekf_yaml = os.path.join(bringup_share, 'config', 'ekf.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -79,6 +80,22 @@ def generate_launch_description():
         parameters=[safety_yaml, {'use_sim_time': True}],
         remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference')])
 
+    # Lokalizasyon (REP-105): map -> odom -> base_footprint
+    #   ekf_local : odom + IMU          -> odom -> base_footprint, /odometry/filtered (pürüzsüz)
+    #   gps_to_map: GPS -> map'te metre -> /odometry/gps (map = Gazebo dünyası)
+    #   ekf_global: odom + IMU + GPS    -> map -> odom, /odometry/global (kaymaz)
+    ekf_local = Node(
+        package='robot_localization', executable='ekf_node', name='ekf_local',
+        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}])
+    gps_to_map = Node(
+        package='km_localization', executable='gps_to_map', name='gps_to_map',
+        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}],
+        remappings=[('gps/fix', '/gps/fix'), ('odometry/gps', '/odometry/gps')])
+    ekf_global = Node(
+        package='robot_localization', executable='ekf_node', name='ekf_global',
+        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}],
+        remappings=[('odometry/filtered', '/odometry/global')])
+
     # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
     panel = Node(
         package='km_teleop', executable='drive_panel', name='teleop_panel', output='screen',
@@ -94,4 +111,4 @@ def generate_launch_description():
 
     return LaunchDescription(
         [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann,
-         safety, panel])
+         safety, panel, ekf_local, gps_to_map, ekf_global])

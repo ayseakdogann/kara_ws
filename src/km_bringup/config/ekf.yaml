@@ -28,3 +28,58 @@ ekf_local:                      # node adıyla BİREBİR aynı
                   true,  true,  true,       # vroll, vpitch, vyaw
                   false, false, false]
     imu0_remove_gravitational_acceleration: true
+
+
+# ---------------------------------------------------------------------------
+ekf_global:                     # map -> odom: GPS ile kaymayı düzelten global tahmin
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.1
+    # 2D: global EKF z ölçmüyor (GPS'ten sadece x, y); 3D'de z sınırsız kaydı (+47 m, 20 Ekim).
+    # map çerçevesi navigasyon için zaten düzlemsel; eğim bilgisi yerel EKF'de (3D).
+    two_d_mode: true
+    publish_tf: true            # map -> odom TF'ini bu node yayınlar
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: map            # global EKF: kaymayan ama zıplayabilen çerçeve
+
+    # Yerel EKF ile AYNI hız ve IMU girdileri
+    odom0: /ackermann_steering_controller/odometry
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, true,
+                   false, false, false]
+
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  true,  true,  true,
+                  false, false, false,
+                  true,  true,  true,
+                  false, false, false]
+    imu0_remove_gravitational_acceleration: true
+
+    # GPS (gps_to_map çıktısı, map = Gazebo dünyası): SADECE x, y. Yükseklik ve yön yok.
+    odom1: /odometry/gps
+    odom1_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+
+# ---------------------------------------------------------------------------
+gps_to_map:                     # km_localization: GPS enlem/boylam -> map'te metre (/odometry/gps)
+  ros__parameters:
+    # navsat_transform yerine: Gazebo GPS orijini (0,0) = ekvator + başlangıç meridyeni;
+    # navsat UTM modu bölge/yarıküre sınırında çöktü, local cartesian modu (3.5.4) datum ile
+    # hep (0,0) üretti (20 Ekim). Düz yaklaşım ekf_dev kaydında GT'ye karşı ort. 2.4 cm.
+    origin_lat: 0.0             # map (0,0) = Gazebo dünya orijini
+    origin_lon: 0.0
+    # Gazebo GPS'i dünyaya göre 180° dönük (spherical_coordinates yok; GT ile ölçüldü):
+    # dünya +x = GPS batısı -> map x ekseni ENU'da π.
+    map_yaw_enu: 3.14159265
+    position_std: 0.5           # sim GPS'i gürültüsüz ama kovaryansı 0 yolluyor; gerçekçi belirsizlik
+    map_frame: map
+    base_frame: base_footprint
