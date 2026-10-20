@@ -13,11 +13,10 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
-def robot_state_publisher(context, xacro_file, controllers_yaml):
-    """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false)."""
-    lidar = LaunchConfiguration('lidar').perform(context)
-    doc = xacro.process_file(xacro_file, mappings={'controllers_yaml': controllers_yaml,
-                                                   'lidar': lidar})
+def robot_state_publisher(context, xacro_files, controllers_yaml):
+    """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false dosya seçer)."""
+    lidar = LaunchConfiguration('lidar').perform(context).lower() == 'true'
+    doc = xacro.process_file(xacro_files[lidar], mappings={'controllers_yaml': controllers_yaml})
     # Verilen dosya değişmez, sadece çıktı temizlenir: gazebo_ros2_control URDF'yi YAML
     # parametresi olarak okuyor ve yorum satırlarındaki ': ' gibi karakterlerde patlıyor.
     robot_description = re.sub(r'<!--.*?-->', '', doc.toxml(), flags=re.DOTALL)
@@ -32,9 +31,12 @@ def generate_launch_description():
     bringup_share = get_package_share_directory('km_bringup')
     gazebo_share = get_package_share_directory('gazebo_ros')
 
-    # Verilen model + LiDAR (km_description; verilen dosyayı DEĞİŞTİRMEDEN içe alır)
-    xacro_file = os.path.join(get_package_share_directory('km_description'), 'urdf',
-                              'karamuhafiz_lidar.urdf.xacro')
+    # lidar:=true  -> km_description kopyası: sonarlar çıkarıldı, LiDAR eklendi (izinli)
+    # lidar:=false -> verilen araç, olduğu gibi (sonarlı, LiDAR'sız)
+    xacro_files = {
+        True: os.path.join(get_package_share_directory('km_description'), 'urdf',
+                           'karamuhafiz_lidar.urdf.xacro'),
+        False: os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')}
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
     controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
     safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
@@ -55,12 +57,13 @@ def generate_launch_description():
     declared.append(DeclareLaunchArgument(
         'panel', default_value='true', description='Sürüş panelini aç (otonom koşuda false)'))
     declared.append(DeclareLaunchArgument(
-        'lidar', default_value='true', description='LiDAR ekle (false: araç verildiği hâliyle)'))
+        'lidar', default_value='true',
+        description='true: sonar yerine LiDAR; false: araç verildiği hâliyle'))
     declared.append(DeclareLaunchArgument(
         'gui', default_value='true', description='Gazebo penceresini aç (false: sadece fizik)'))
 
     rsp = OpaqueFunction(function=robot_state_publisher,
-                         args=[xacro_file, controllers_yaml])
+                         args=[xacro_files, controllers_yaml])
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(

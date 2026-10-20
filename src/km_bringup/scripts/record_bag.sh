@@ -17,9 +17,8 @@ TOPICS=(
   /ackermann_steering_controller/odometry       # tekerlek odometrisi
   /imu/data /gps/fix                            # EKF girdileri (bag oynatılarak ayarlanacak)
   /ground_truth/state                           # SADECE hata ölçümü için referans
-  /sonar_corner_front_left /sonar_corner_front_right
-  /sonar_corner_rear_left /sonar_corner_rear_right
-  /sonar_rear_left /sonar_rear_right            # algı ayarı için (küçük mesajlar)
+  /scan                                         # LiDAR (algı); sonarlar araçtan çıkarıldı
+  /odometry/filtered /odometry/global /odometry/gps   # lokalizasyon çıktıları
 )
 
 echo "Kayıt: ${OUT_DIR}/${NAME}  (durdurmak için Ctrl+C)"
