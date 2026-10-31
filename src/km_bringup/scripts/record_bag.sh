@@ -19,6 +19,7 @@ TOPICS=(
   /ground_truth/state                           # SADECE hata ölçümü için referans
   /scan                                         # LiDAR (algı); sonarlar araçtan çıkarıldı
   /odometry/filtered /odometry/global /odometry/gps   # lokalizasyon çıktıları
+  /autonomy/status                              # görev durum makinesi (BEKLE/SÜR/BİTTİ)
 )
 
 echo "Kayıt: ${OUT_DIR}/${NAME}  (durdurmak için Ctrl+C)"
