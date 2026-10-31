@@ -189,7 +189,20 @@ Kayıtlar boyutları nedeniyle depoda değildir (`bags/` .gitignore'da), ayrıca
 
 ---
 
-## 8. Testler
+## 8. Loglar ve hata ayıklama
+
+Her `ros2 launch` çalıştırması `~/.ros/log/<tarih-saat>/launch.log` dosyasına yazılır. Bütün
+node'lar önemli olayları loglar (watchdog, e-stop, reset, mod değişimi, çarpışma koruması,
+LiDAR/konum kaybı, görev başlama/bitme, servis cevapları). Son çalıştırmanın uyarı ve hataları:
+```bash
+ros2 run km_bringup log_ozet.sh        # -a: INFO dahil; ya da bir log klasörü verin
+```
+"Araç neden durdu?" için ayrıca `/safety/status` (`mode, estop, cmd, obs`) ve
+`/autonomy/status` canlı izlenebilir; ikisi de rosbag kayıtlarında vardır.
+
+---
+
+## 9. Testler
 
 ```bash
 PYTHONPATH=src/km_safety:src/km_perception:src/km_autonomy python3 -m pytest \
@@ -201,7 +214,7 @@ modülleridir; testler simülasyon gerektirmez.
 
 ---
 
-## 9. Bilinen sınırlamalar
+## 10. Bilinen sınırlamalar
 
 - Simülasyondaki IMU ve GPS gürültüsüz; IMU yön kovaryansı 0 (EKF IMU yönüne tam güvenir).
   GPS'e `gps_to_map` ile gerçekçi belirsizlik (σ = 0.5 m) verildi.

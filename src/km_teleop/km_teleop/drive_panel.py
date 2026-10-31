@@ -101,6 +101,7 @@ class TeleopNode(Node):
     def press_estop(self):
         self.estop_pub.publish(Bool(data=True))
         self.last_reply = 'E-STOP basıldı'
+        self.get_logger().warn('Operatör E-STOP bastı')
 
     def request_reset(self):
         self.call(self.reset_cli, Trigger.Request())
@@ -125,6 +126,7 @@ class TeleopNode(Node):
         # Asenkron çağrı: arayüz cevap beklerken donmaz, cevap gelince reply_cb çalışır.
         if not client.service_is_ready():
             self.last_reply = f'Servis yok: {client.srv_name} (node çalışıyor mu?)'
+            self.get_logger().error(self.last_reply)
             return
         future = client.call_async(request)
         future.add_done_callback(lambda f: self.reply_cb(f, on_ok))
@@ -132,6 +134,12 @@ class TeleopNode(Node):
     def reply_cb(self, future, on_ok=None):
         result = future.result()
         self.last_reply = ('✔ ' if result.success else '✘ ') + result.message
+        # Ekranda görünen cevap log dosyasına da düşsün (ret sebepleri sonradan aranabilsin).
+        # İki ayrı satır: rclpy aynı satırdan farklı seviyede log basılmasına izin vermiyor.
+        if result.success:
+            self.get_logger().info(f'Servis cevabı: {self.last_reply}')
+        else:
+            self.get_logger().warn(f'Servis cevabı: {self.last_reply}')
         if result.success and on_ok:
             on_ok()                  # zincir: ör. AUTO kabul edildi -> görevi başlat
 

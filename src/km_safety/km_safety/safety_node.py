@@ -23,53 +23,46 @@ class SafetyNode(Node):
     def __init__(self):
         super().__init__('safety_node')
 
-        # Parametreler: buradaki sayılar sadece varsayılan, asıl değerler YAML'dan gelir.
-        self.declare_parameter('rate_hz', 50.0)       # güvenlik döngüsü frekansı
-        self.declare_parameter('cmd_timeout', 0.3)    # bu kadar sn komut yoksa dur
-        rate_hz = self.get_parameter('rate_hz').value
-        timeout = self.get_parameter('cmd_timeout').value
+        # Parametreler: buradaki sayılar sadece varsayılan, asıl değerler safety.yaml'dan gelir
+        # (birimler: m/s, m/s², rad, m, s, Hz).
+        defaults = {
+            'rate_hz': 50.0,             # güvenlik döngüsü frekansı
+            'cmd_timeout': 0.3,          # watchdog: bu kadar sn komut yoksa dur
+            'status_rate_hz': 5.0,       # /safety/status frekansı
+            'max_linear_vel': 1.5,       # ileri azami hız
+            'max_reverse_vel': 0.5,      # geri azami hız (pozitif yaz)
+            'max_accel': 0.8,            # hızlanma limiti
+            'max_decel': 1.5,            # frenleme limiti
+            'max_steering_angle': 0.47,  # sanal açı; iç teker 0.57 (eklem sınırı 0.6)
+            'wheelbase': 1.10,           # dingil mesafesi (URDF'den)
+            'stop_vel': 0.01,            # bu hızın altı "durmuş" sayılır
+            'base_frame': 'base_footprint',  # çıkış komutunun çerçevesi
+            # Çarpışma koruması (/scan): yol üzerindeki engele göre hız sınırı
+            'collision_enabled': True,
+            'lidar_x': 0.65,             # LiDAR'ın base_link'e göre x'i
+            'front_x': 0.75,             # aracın burnu (mesafe buradan)
+            'corridor_half_width': 0.58,  # teker dışı 0.53 + 0.05
+            'stop_margin': 0.50,         # engelin bu kadar önünde dur
+            'check_distance': 6.0,       # bu kadar ileriye bak
+            'scan_timeout': 0.5,         # /scan bu kadar gelmezse ileri gitme
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+        self.p = p = {name: self.get_parameter(name).value for name in defaults}
+
+        rate_hz, timeout = p['rate_hz'], p['cmd_timeout']
         self.cmd_timeout = Duration(seconds=timeout)
-
-        # Limitler (birimler: m/s, m/s², rad, m)
-        self.declare_parameter('max_linear_vel', 1.5)      # ileri azami hız
-        self.declare_parameter('max_reverse_vel', 0.5)     # geri azami hız (pozitif yaz)
-        self.declare_parameter('max_accel', 0.8)           # hızlanma limiti
-        self.declare_parameter('max_decel', 1.5)           # frenleme limiti
-        # Sanal (bisiklet) açı. İç teker daha çok döner: 0.47 -> iç teker 0.57 (eklem sınırı 0.6)
-        self.declare_parameter('max_steering_angle', 0.47)
-        self.declare_parameter('wheelbase', 1.10)          # dingil mesafesi (URDF'den)
-        self.max_vel = self.get_parameter('max_linear_vel').value
-        self.max_rev = self.get_parameter('max_reverse_vel').value
-        self.max_accel = self.get_parameter('max_accel').value
-        self.max_decel = self.get_parameter('max_decel').value
-        steer = self.get_parameter('max_steering_angle').value
-        wheelbase = self.get_parameter('wheelbase').value
+        self.max_vel, self.max_rev = p['max_linear_vel'], p['max_reverse_vel']
+        self.max_accel, self.max_decel = p['max_accel'], p['max_decel']
+        self.stop_vel, self.base_frame = p['stop_vel'], p['base_frame']
         # Azami eğrilik κ_max = tan(δ_max) / L  (1/m). |κ| ≤ κ_max <=> direksiyon ≤ δ_max
-        self.max_curv = math.tan(steer) / wheelbase
+        self.max_curv = math.tan(p['max_steering_angle']) / p['wheelbase']
 
-        self.declare_parameter('status_rate_hz', 5.0)    # durum yayını frekansı
-        self.declare_parameter('stop_vel', 0.01)         # bu hızın altı "durmuş" sayılır
-        status_rate = self.get_parameter('status_rate_hz').value
-        self.stop_vel = self.get_parameter('stop_vel').value
-        self.declare_parameter('base_frame', 'base_footprint')  # çıkış komutunun çerçevesi
-        self.base_frame = self.get_parameter('base_frame').value
-
-        # Çarpışma koruması (/scan): yol üzerindeki engele göre hız sınırı + LiDAR kaybında dur
-        self.declare_parameter('collision_enabled', True)
-        self.declare_parameter('lidar_x', 0.65)            # LiDAR'ın base_link'e göre x'i
-        self.declare_parameter('front_x', 0.75)            # aracın burnu (mesafe buradan)
-        self.declare_parameter('corridor_half_width', 0.58)  # teker dışı 0.53 + 0.05
-        self.declare_parameter('stop_margin', 0.40)        # engelin bu kadar önünde dur
-        self.declare_parameter('check_distance', 6.0)      # bu kadar ileriye bak
-        self.declare_parameter('scan_timeout', 0.5)        # /scan bu kadar gelmezse ileri gitme
-        c = {n: self.get_parameter(n).value for n in (
-            'collision_enabled', 'lidar_x', 'front_x', 'corridor_half_width', 'stop_margin',
-            'check_distance', 'scan_timeout')}
-        self.col = c
         self.scan_points = []     # son /scan'deki engel noktaları (base_link)
         self.scan_stamp = None
         self.clearance = math.inf
         self.scan_lost = False
+        self.blocked = False      # çarpışma koruması ileri hareketi durdurdu mu (log için)
 
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
         self.last_tick = None
@@ -98,7 +91,7 @@ class SafetyNode(Node):
         self.cmd_pub = self.create_publisher(TwistStamped, 'cmd_vel_out', 10)
         self.status_pub = self.create_publisher(String, 'safety/status', 10)
         self.create_timer(1.0 / rate_hz, self.loop)
-        self.create_timer(1.0 / status_rate, self.publish_status)
+        self.create_timer(1.0 / p['status_rate_hz'], self.publish_status)
 
         self.get_logger().info(f'safety_node başladı: {rate_hz} Hz, timeout {timeout} s')
 
@@ -109,7 +102,7 @@ class SafetyNode(Node):
 
     def scan_cb(self, msg):
         # LiDAR çerçevesindeki noktaları base_link'e taşı (LiDAR gövdeye sabit, sadece x farkı)
-        lx, a0, da = self.col['lidar_x'], msg.angle_min, msg.angle_increment
+        lx, a0, da = self.p['lidar_x'], msg.angle_min, msg.angle_increment
         self.scan_points = [(r * math.cos(a0 + k * da) + lx, r * math.sin(a0 + k * da))
                             for k, r in enumerate(msg.ranges) if math.isfinite(r)]
         self.scan_stamp = self.get_clock().now()
@@ -147,7 +140,6 @@ class SafetyNode(Node):
         cmd, stamp = self.active_input()
         moving = cmd.linear.x != 0.0 or cmd.angular.z != 0.0
         if self.is_fresh(stamp) and moving:
-
             response.success = False
             response.message = 'Reddedildi: hareket komutu geliyor, önce komutu bırak'
             self.get_logger().warn(response.message)
@@ -220,9 +212,10 @@ class SafetyNode(Node):
 
         # [1b] Çarpışma koruması: LiDAR kontrolü HER döngüde (araç dururken de kesinti fark
         # edilsin); hız sınırı sadece ileri (arkada sensör yok, geri hız zaten 0.5 m/s).
-        if self.col['collision_enabled']:
+        if self.p['collision_enabled']:
             limit = self.collision_limit()
             if target_v > 0.0:
+                self.log_blocked(limit < self.stop_vel)
                 target_v = min(target_v, limit)
 
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
@@ -236,7 +229,7 @@ class SafetyNode(Node):
     def collision_limit(self):
         """Yol üzerindeki engele göre izin verilen ileri hız. LiDAR verisi yoksa 0."""
         lost = (self.scan_stamp is None or self.get_clock().now() - self.scan_stamp
-                > Duration(seconds=self.col['scan_timeout']))
+                > Duration(seconds=self.p['scan_timeout']))
         # Durum değişince bir kez log. İki ayrı satır: rclpy aynı satırdan farklı seviyede
         # log basılmasına izin vermiyor (ValueError; testte safety_node'u çökertti).
         if lost and not self.scan_lost:
@@ -248,9 +241,18 @@ class SafetyNode(Node):
             self.clearance = math.nan
             return 0.0
         self.clearance = path_clearance(self.scan_points, self.curv,
-                                        self.col['corridor_half_width'], self.col['front_x'],
-                                        self.col['check_distance'])
-        return allowed_speed(self.clearance, self.max_decel, self.col['stop_margin'])
+                                        self.p['corridor_half_width'], self.p['front_x'],
+                                        self.p['check_distance'])
+        return allowed_speed(self.clearance, self.max_decel, self.p['stop_margin'])
+
+    def log_blocked(self, blocked):
+        # "Araç neden durdu?" sorusunun en sık cevabı: durum değişince bir kez logla.
+        if blocked and not self.blocked:
+            self.get_logger().warn(
+                f'Yolda engel ({self.clearance:.2f} m): çarpışma koruması ileri hareketi durdurdu')
+        elif not blocked and self.blocked:
+            self.get_logger().info('Yol açıldı: çarpışma koruması ileri harekete izin veriyor')
+        self.blocked = blocked
 
     def send(self, v, w):
         # Controller'a giden TEK yayın noktası. Damga: komutun üretildiği an (sim zamanı).

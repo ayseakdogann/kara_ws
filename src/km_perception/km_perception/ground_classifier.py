@@ -67,15 +67,3 @@ def classify_column(points, sensor_height, max_slope_deg, min_obstacle_height):
             labels.append(True)
 
     return labels
-
-
-def ring_and_azimuth(x, y, z, v_min, v_step, h_min, h_step):
-    """Bir noktanın hangi katmandan (ring) ve hangi yatay yönden (azimut sütunu) geldiğini bul.
-
-    Gazebo menzil dışı ışınları buluta koymadığı için nokta sırası düzenli değil; katman ve
-    sütunu açılardan geri hesaplıyoruz.
-    """
-    r = math.hypot(x, y)
-    ring = round((math.atan2(z, r) - v_min) / v_step)
-    col = round((math.atan2(y, x) - h_min) / h_step)
-    return ring, col, r

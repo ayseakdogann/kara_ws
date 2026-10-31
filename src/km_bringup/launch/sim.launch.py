@@ -13,6 +13,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+SIM_TIME = {'use_sim_time': True}   # bütün node'lar Gazebo saatini kullanır
+
 
 def robot_state_publisher(context, xacro_files, controllers_yaml):
     """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false dosya seçer)."""
@@ -24,13 +26,16 @@ def robot_state_publisher(context, xacro_files, controllers_yaml):
     return [Node(
         package='robot_state_publisher', executable='robot_state_publisher',
         name='robot_state_publisher', output='screen',
-        parameters=[{'robot_description': robot_description, 'use_sim_time': True}])]
+        parameters=[{'robot_description': robot_description, **SIM_TIME}])]
 
 
 def generate_launch_description():
     base_share = get_package_share_directory('karamuhafiz_base')
     bringup_share = get_package_share_directory('km_bringup')
     gazebo_share = get_package_share_directory('gazebo_ros')
+
+    def config(name):
+        return os.path.join(bringup_share, 'config', name)
 
     # lidar:=true  -> km_description kopyası: sonarlar çıkarıldı, LiDAR eklendi (izinli)
     # lidar:=false -> verilen araç, olduğu gibi (sonarlı, LiDAR'sız)
@@ -39,13 +44,7 @@ def generate_launch_description():
                            'karamuhafiz_lidar.urdf.xacro'),
         False: os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')}
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
-    controllers_yaml = os.path.join(bringup_share, 'config', 'controllers.yaml')
-    safety_yaml = os.path.join(bringup_share, 'config', 'safety.yaml')
-    teleop_yaml = os.path.join(bringup_share, 'config', 'teleop.yaml')
-    gazebo_yaml = os.path.join(bringup_share, 'config', 'gazebo_params.yaml')
-    ekf_yaml = os.path.join(bringup_share, 'config', 'ekf.yaml')
-    perception_yaml = os.path.join(bringup_share, 'config', 'perception.yaml')
-    autonomy_yaml = os.path.join(bringup_share, 'config', 'autonomy.yaml')
+    controllers_yaml = config('controllers.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -63,7 +62,7 @@ def generate_launch_description():
         'lidar', default_value='true',
         description='true: sonar yerine LiDAR; false: araç verildiği hâliyle'))
     declared.append(DeclareLaunchArgument(
-        'waypoints', default_value=os.path.join(bringup_share, 'config', 'waypoints.yaml'),
+        'waypoints', default_value=config('waypoints.yaml'),
         description='Otonomi rotası (map = Gazebo dünya koordinatları)'))
     declared.append(DeclareLaunchArgument(
         'gui', default_value='true', description='Gazebo penceresini aç (false: sadece fizik)'))
@@ -76,7 +75,7 @@ def generate_launch_description():
             os.path.join(gazebo_share, 'launch', 'gazebo.launch.py')),
         # params_file: /clock 100 Hz (varsayılan 10 Hz sim saatli timer'ları yavaşlatıyordu)
         launch_arguments={'world': world_file, 'verbose': 'true',
-                          'params_file': gazebo_yaml,
+                          'params_file': config('gazebo_params.yaml'),
                           'gui': LaunchConfiguration('gui')}.items())
 
     spawn = Node(
@@ -98,45 +97,33 @@ def generate_launch_description():
     # Güvenlik kapısı: controller'ın girişine SADECE bu node yazar.
     safety = Node(
         package='km_safety', executable='safety_node', name='safety_node', output='screen',
-        parameters=[safety_yaml, {'use_sim_time': True,
-                                  # LiDAR'sız araçta /scan yok -> çarpışma koruması kapalı
-                                  'collision_enabled': ParameterValue(
-                                      LaunchConfiguration('lidar'), value_type=bool)}],
+        parameters=[config('safety.yaml'), {
+            **SIM_TIME,
+            # LiDAR'sız araçta /scan yok -> çarpışma koruması kapalı
+            'collision_enabled': ParameterValue(LaunchConfiguration('lidar'), value_type=bool)}],
         remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference')])
 
-    # Lokalizasyon (REP-105): map -> odom -> base_footprint
-    #   ekf_local : odom + IMU          -> odom -> base_footprint, /odometry/filtered (pürüzsüz)
-    #   gps_to_map: GPS -> map'te metre -> /odometry/gps (map = Gazebo dünyası)
-    #   ekf_global: odom + IMU + GPS    -> map -> odom, /odometry/global (kaymaz)
-    ekf_local = Node(
-        package='robot_localization', executable='ekf_node', name='ekf_local',
-        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}])
-    gps_to_map = Node(
-        package='km_localization', executable='gps_to_map', name='gps_to_map',
-        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}],
-        remappings=[('gps/fix', '/gps/fix'), ('odometry/gps', '/odometry/gps')])
-    ekf_global = Node(
-        package='robot_localization', executable='ekf_node', name='ekf_global',
-        output='screen', parameters=[ekf_yaml, {'use_sim_time': True}],
-        remappings=[('odometry/filtered', '/odometry/global')])
+    # Lokalizasyon (iki EKF + gps_to_map): tanımlar localization.launch.py'de (TEK yer)
+    localization = IncludeLaunchDescription(PythonLaunchDescriptionSource(
+        os.path.join(bringup_share, 'launch', 'localization.launch.py')))
 
     # Algı: 3D LiDAR -> zemin ayırma -> /scan (sadece LiDAR'lı araçta)
     ground_filter = Node(
         package='km_perception', executable='ground_filter', name='ground_filter',
-        output='screen', parameters=[perception_yaml, {'use_sim_time': True}],
+        output='screen', parameters=[config('perception.yaml'), SIM_TIME],
         condition=IfCondition(LaunchConfiguration('lidar')))
 
     # Otonomi: rota takibi -> /cmd_vel_auto (safety_node AUTO modda dinler). BEKLE'de başlar.
     path_follower = Node(
         package='km_autonomy', executable='path_follower', name='path_follower',
         output='screen',
-        parameters=[autonomy_yaml, {'use_sim_time': True,
-                                    'waypoints_file': LaunchConfiguration('waypoints')}])
+        parameters=[config('autonomy.yaml'),
+                    {**SIM_TIME, 'waypoints_file': LaunchConfiguration('waypoints')}])
 
     # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
     panel = Node(
         package='km_teleop', executable='drive_panel', name='teleop_panel', output='screen',
-        parameters=[teleop_yaml, {'use_sim_time': True}],
+        parameters=[config('teleop.yaml'), SIM_TIME],
         condition=IfCondition(LaunchConfiguration('panel')))
 
     # Sırayla: araç doğar -> joint_state_broadcaster -> ackermann controller
@@ -148,5 +135,4 @@ def generate_launch_description():
 
     return LaunchDescription(
         [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann,
-         safety, panel, ekf_local, gps_to_map, ekf_global, ground_filter,
-         path_follower])
+         safety, panel, localization, ground_filter, path_follower])
