@@ -1,7 +1,6 @@
 build/
 install/
 log/
-.vscode/browse.vc.db*
 
 # rosbag kayıtları büyük; git dışında tutulur, teslimde ayrıca verilir
 bags/
@@ -9,3 +8,4 @@ bags/
 # Python derleme önbelleği (otomatik üretilir)
 __pycache__/
 *.pyc
+.vscode/
