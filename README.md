@@ -183,7 +183,7 @@ ros2 bag info <kayıt>
 | Kayıt | İçerik |
 |---|---|
 | `manual_2026-10-19_22-39-53` | Manuel sürüş, tam parkur, 210 s, e-stop dahil |
-| `auto_2026-10-31_19-06-05` | Otonom görev, tam parkur, 147 s |
+| `auto_2026-10-31_20-10-39` | Otonom görev, tam parkur, 157 s, `/autonomy/status` dahil (temiz klondan kuruldu) |
 
 Kayıtlar boyutları nedeniyle depoda değildir (`bags/` .gitignore'da), ayrıca teslim edilir.
 
