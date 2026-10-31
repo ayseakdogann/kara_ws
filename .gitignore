@@ -5,3 +5,7 @@ log/
 
 # rosbag kayıtları büyük; git dışında tutulur, teslimde ayrıca verilir
 bags/
+
+# Python derleme önbelleği (otomatik üretilir)
+__pycache__/
+*.pyc
