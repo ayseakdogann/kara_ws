@@ -1,0 +1,77 @@
+// Kara Muhafız ROS 2 sistem mimarisi. Üretim:
+//   dot -Tpng -Gdpi=150 docs/mimari.dot -o docs/mimari.png && dot -Tsvg docs/mimari.dot -o docs/mimari.svg
+digraph mimari {
+  graph [rankdir=TB, fontname="DejaVu Sans", fontsize=11, nodesep=0.45, ranksep=0.55,
+         pad=0.3, bgcolor="white", newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10,
+         color="#4a5568", fillcolor="#f7fafc", penwidth=1.2];
+  edge  [fontname="DejaVu Sans Mono", fontsize=8, color="#4a5568", arrowsize=0.7];
+
+  // ---------- Simülasyon / araç ----------
+  subgraph cluster_sim {
+    label="Sensörler (Gazebo Classic, 2025 parkuru)"; style="rounded,filled"; fillcolor="#edf2f7";
+    color="#a0aec0"; fontsize=11;
+    lidar   [label="3D LiDAR\n16 katman, 270°, 10 Hz"];
+    imu     [label="IMU\n100 Hz"];
+    gps     [label="GPS\n5 Hz"];
+    odom    [label="Tekerlek odometrisi\n(controller'dan, 100 Hz)"];
+  }
+  ctrl [label="ackermann_steering_controller (ros2_control, 100 Hz)\n→ Gazebo'daki araç: arka teker hız + ön direksiyon",
+        fillcolor="#e2e8f0", color="#2d3748", penwidth=1.6];
+
+  // ---------- Algı ----------
+  subgraph cluster_per {
+    label="km_perception"; style="rounded"; color="#38a169"; fontcolor="#276749";
+    gf [label="ground_filter\nzemin ayırma (eğim < 35°)\n→ en yakın engel", fillcolor="#f0fff4"];
+  }
+
+  // ---------- Lokalizasyon ----------
+  subgraph cluster_loc {
+    label="Lokalizasyon (robot_localization + km_localization)"; style="rounded";
+    color="#3182ce"; fontcolor="#2c5282";
+    ekfl [label="ekf_local (3D)\nodom → base_footprint", fillcolor="#ebf8ff"];
+    g2m  [label="gps_to_map\nenlem/boylam → map (m)", fillcolor="#ebf8ff"];
+    ekfg [label="ekf_global (2D)\nmap → odom", fillcolor="#ebf8ff"];
+  }
+
+  // ---------- Komut kaynakları ----------
+  subgraph cluster_src {
+    label="Komut kaynakları"; style="rounded"; color="#805ad5"; fontcolor="#553c9a";
+    panel [label="drive_panel (km_teleop)\nQt sürüş paneli\nW/S/A/D · E-STOP · G/X", fillcolor="#faf5ff"];
+    pf    [label="path_follower (km_autonomy)\npure pursuit + görev durum makinesi\nBEKLE → SÜR → BİTTİ", fillcolor="#faf5ff"];
+    wp    [label="waypoints.yaml\n131 nokta (map)", shape=note, fillcolor="#fffff0"];
+  }
+
+  // ---------- Güvenlik kapısı ----------
+  safety [label="safety_node (km_safety)\nGÜVENLİK KAPISI\nwatchdog 0.3 s · hız/ivme/eğrilik sınırı\nkilitlenen e-stop · MANUAL/AUTO\nçarpışma koruması · LiDAR kaybında dur",
+          fillcolor="#fff5f5", color="#c53030", penwidth=2.2, fontsize=10];
+
+  // ---------- Katmanlar (yukarıdan aşağı) ----------
+  { rank=same; lidar; odom; imu; gps; }
+  { rank=same; gf; g2m; }
+  { rank=same; panel; pf; }
+
+  // ---------- Bağlantılar ----------
+  lidar -> gf     [label="/lidar/points"];
+  gf    -> safety [label="/scan"];
+
+  odom  -> ekfl [label="odometry (vx, vy, ω)"];
+  imu   -> ekfl [label="/imu/data"];
+  odom  -> ekfg [style=dashed];
+  imu   -> ekfg [style=dashed];
+  gps   -> g2m  [label="/gps/fix"];
+  g2m   -> ekfg [label="/odometry/gps"];
+
+  ekfg -> pf  [label="/odometry/global"];
+  ekfl -> pf  [label="/odometry/filtered (eğim)"];
+  wp   -> pf  [style=dotted, arrowhead=none];
+
+  panel -> safety [label="/cmd_vel_manual"];
+  pf    -> safety [label="/cmd_vel_auto"];
+  panel -> safety [label="/safety/estop · set_mode · reset", style=dashed];
+  panel -> pf     [label="/autonomy/start · stop", style=dashed];
+  safety -> panel [label="/safety/status", style=dotted, constraint=false];
+
+  safety -> ctrl [label="/ackermann_steering_controller/reference\n(TwistStamped, 50 Hz) — TEK YAYINCI",
+                  color="#c53030", fontcolor="#c53030", penwidth=2.0];
+}
