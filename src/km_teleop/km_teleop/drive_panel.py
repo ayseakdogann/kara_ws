@@ -33,6 +33,8 @@ QPushButton { border-radius: 8px; padding: 10px; font-weight: bold; background: 
 QPushButton:hover { background: #4a515b; }
 QPushButton#estop { background: #c62828; font-size: 22px; min-height: 64px; }
 QPushButton#estop:hover { background: #e53935; }
+QPushButton#mission { background: #2e7d32; }
+QPushButton#mission:hover { background: #388e3c; }
 QProgressBar { border: 1px solid #4a515b; border-radius: 4px; text-align: center; height: 18px; }
 QProgressBar::chunk { background: #2e7d32; }
 """
@@ -61,16 +63,30 @@ class TeleopNode(Node):
         self.estop_pub = self.create_publisher(Bool, 'safety/estop', 10)
         self.reset_cli = self.create_client(Trigger, 'safety/reset')
         self.mode_cli = self.create_client(SetBool, 'safety/set_mode')
+        self.start_cli = self.create_client(Trigger, 'autonomy/start')
+        self.stop_cli = self.create_client(Trigger, 'autonomy/stop')
         self.create_subscription(String, 'safety/status', self.status_cb, 10)
+        self.create_subscription(String, 'autonomy/status', self.mission_cb, 10)
 
         self.status = {}             # son durum, örn. {'mode': 'MANUAL', 'estop': 'False', ...}
         self.status_time = None      # duvar saati; safety_node canlı mı diye bakmak için
         self.last_reply = 'Hazır'    # son servis cevabı (ekranda gösterilir)
+        self.mission = {}            # son otonomi durumu, örn. {'state': 'SÜR', 'wp': '12/131'}
+        self.mission_time = None
 
     def status_cb(self, msg):
         # "mode=AUTO estop=False cmd=OK v=0.85 w=0.20" -> sözlük
         self.status = dict(item.split('=', 1) for item in msg.data.split())
         self.status_time = time.monotonic()
+
+    def mission_cb(self, msg):
+        # "state=SÜR wp=12/131 v=1.00 k=0.05 pitch=0" -> sözlük
+        self.mission = dict(item.split('=', 1) for item in msg.data.split())
+        self.mission_time = time.monotonic()
+
+    def mission_alive(self):
+        return (self.mission_time is not None
+                and time.monotonic() - self.mission_time < STATUS_STALE_SEC)
 
     def safety_alive(self):
         return (self.status_time is not None
@@ -92,16 +108,32 @@ class TeleopNode(Node):
     def request_mode(self, auto):
         self.call(self.mode_cli, SetBool.Request(data=auto))
 
-    def call(self, client, request):
+    def start_mission(self):
+        # Operatör görevi başlatır: gerekirse önce AUTO'ya geç (safety: araç durmuş olmalı),
+        # mod kabul edilirse görevi başlat. Reddedilirse görev başlamaz.
+        def start():
+            self.call(self.start_cli, Trigger.Request())
+        if self.status.get('mode') == 'AUTO':
+            start()
+        else:
+            self.call(self.mode_cli, SetBool.Request(data=True), on_ok=start)
+
+    def stop_mission(self):
+        self.call(self.stop_cli, Trigger.Request())
+
+    def call(self, client, request, on_ok=None):
         # Asenkron çağrı: arayüz cevap beklerken donmaz, cevap gelince reply_cb çalışır.
         if not client.service_is_ready():
-            self.last_reply = 'Servis yok: safety_node çalışıyor mu?'
+            self.last_reply = f'Servis yok: {client.srv_name} (node çalışıyor mu?)'
             return
-        client.call_async(request).add_done_callback(self.reply_cb)
+        future = client.call_async(request)
+        future.add_done_callback(lambda f: self.reply_cb(f, on_ok))
 
-    def reply_cb(self, future):
+    def reply_cb(self, future, on_ok=None):
         result = future.result()
         self.last_reply = ('✔ ' if result.success else '✘ ') + result.message
+        if result.success and on_ok:
+            on_ok()                  # zincir: ör. AUTO kabul edildi -> görevi başlat
 
 
 class DrivePanel(QWidget):
@@ -137,8 +169,10 @@ class DrivePanel(QWidget):
         self.estop_badge = self.badge()
         self.cmd_badge = self.badge()
         self.link_badge = self.badge()
+        self.mission_badge = self.badge()
         badges = QHBoxLayout()
-        for b in (self.mode_badge, self.estop_badge, self.cmd_badge, self.link_badge):
+        for b in (self.mode_badge, self.mission_badge, self.estop_badge, self.cmd_badge,
+                  self.link_badge):
             badges.addWidget(b)
 
         self.level_bar = QProgressBar()
@@ -166,17 +200,22 @@ class DrivePanel(QWidget):
         estop_btn = self.button('E-STOP  (Boşluk)', self.node.press_estop, 'estop')
         reset_btn = self.button('RESET  (R)', self.node.request_reset)
         self.mode_btn = self.button('MOD DEĞİŞTİR  (M)', self.toggle_mode)
+        start_btn = self.button('GÖREVİ BAŞLAT  (G)', self.node.start_mission, 'mission')
+        stop_btn = self.button('GÖREVİ DURDUR  (X)', self.node.stop_mission)
         buttons = QHBoxLayout()
         buttons.addWidget(estop_btn, 2)
         buttons.addWidget(reset_btn, 1)
         buttons.addWidget(self.mode_btn, 1)
+        mission_row = QHBoxLayout()
+        mission_row.addWidget(start_btn, 2)
+        mission_row.addWidget(stop_btn, 1)
 
         self.reply_label = QLabel()
         self.focus_label = QLabel()
         self.focus_label.setObjectName('warn')
         help_label = QLabel('W/S: ileri/geri (basılı tut)   A/D: direksiyon   Q/E: hız seviyesi\n'
-                            'Boşluk: E-STOP   R: reset   M: MANUAL/AUTO   '
-                            'Tuşu bırakınca araç durur.')
+                            'Boşluk: E-STOP   R: reset   M: MANUAL/AUTO   G: görevi başlat   '
+                            'X: görevi durdur')
         help_label.setObjectName('help')
 
         layout = QVBoxLayout(self)
@@ -184,10 +223,11 @@ class DrivePanel(QWidget):
         layout.addLayout(badges)
         layout.addLayout(grid)
         layout.addLayout(buttons)
+        layout.addLayout(mission_row)
         layout.addWidget(self.reply_label)
         layout.addWidget(self.focus_label)
         layout.addWidget(help_label)
-        self.resize(620, 460)
+        self.resize(720, 520)
 
     def badge(self):
         label = QLabel()
@@ -223,6 +263,10 @@ class DrivePanel(QWidget):
             self.node.request_reset()
         elif key == Qt.Key_M:
             self.toggle_mode()
+        elif key == Qt.Key_G:
+            self.node.start_mission()
+        elif key == Qt.Key_X:
+            self.node.stop_mission()
         elif key == Qt.Key_E:
             self.change_level(+self.p['speed_step'])
         elif key == Qt.Key_Q:
@@ -303,6 +347,11 @@ class DrivePanel(QWidget):
                        '#2e7d32' if cmd_ok else '#5d4037')
         self.set_badge(self.link_badge, 'safety_node: bağlı' if alive else 'safety_node: YOK',
                        '#2e7d32' if alive else '#c62828')
+        mstate = self.node.mission.get('state', '—') if self.node.mission_alive() else '—'
+        colors = {'SÜR': '#6a1b9a', 'BİTTİ': '#2e7d32', 'KONUM_YOK': '#c62828'}
+        mcolor = colors.get(mstate, '#3a4048')
+        wp = self.node.mission.get('wp', '') if mstate == 'SÜR' else ''
+        self.set_badge(self.mission_badge, f'GÖREV: {mstate} {wp}'.strip(), mcolor)
 
         self.level_bar.setValue(int(self.speed_level * 100))
         self.level_bar.setFormat(f'{self.speed_level:.1f} m/s')
