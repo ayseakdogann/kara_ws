@@ -11,6 +11,7 @@ from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def robot_state_publisher(context, xacro_files, controllers_yaml):
@@ -93,7 +94,10 @@ def generate_launch_description():
     # Güvenlik kapısı: controller'ın girişine SADECE bu node yazar.
     safety = Node(
         package='km_safety', executable='safety_node', name='safety_node', output='screen',
-        parameters=[safety_yaml, {'use_sim_time': True}],
+        parameters=[safety_yaml, {'use_sim_time': True,
+                                  # LiDAR'sız araçta /scan yok -> çarpışma koruması kapalı
+                                  'collision_enabled': ParameterValue(
+                                      LaunchConfiguration('lidar'), value_type=bool)}],
         remappings=[('cmd_vel_out', '/ackermann_steering_controller/reference')])
 
     # Lokalizasyon (REP-105): map -> odom -> base_footprint

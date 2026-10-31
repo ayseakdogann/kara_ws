@@ -16,3 +16,15 @@ safety_node:              # node adıyla BİREBİR aynı olmalı, yoksa sessizce
     # Sanal (bisiklet) açı. 0.47 -> iç teker 0.57 rad (eklem sınırı 0.6).
     max_steering_angle: 0.47
     wheelbase: 1.10         # controllers.yaml ile AYNI olmalı
+
+    # Çarpışma koruması (/scan, km_perception): yol üzerindeki (düz şerit ya da direksiyonun
+    # çizeceği yay) en yakın engele göre hız sınırı v = √(2·max_decel·(mesafe − stop_margin)).
+    # LiDAR verisi scan_timeout'tan eski ise ileri hareket yok. Sadece ileri (arkada sensör yok).
+    collision_enabled: true     # launch'ta lidar:=false ise kapatılır (/scan olmaz)
+    lidar_x: 0.65               # LiDAR'ın base_link'e göre x'i (km_description ile aynı)
+    front_x: 0.75               # aracın burnu: mesafe buradan ölçülür
+    corridor_half_width: 0.65   # araç yarı genişliği ~0.5 + 0.15 pay
+    stop_margin: 0.50           # engelin önünde durma payı. 0.40 iken 1 m/s'de 0.28 m'de
+                                # durdu: LiDAR 10 Hz + algı gecikmesi ~0.1 m yutuyor
+    check_distance: 6.0         # bu kadar ileriye bakılır
+    scan_timeout: 0.5           # LiDAR 10 Hz; 5 tarama kaçarsa ileri gitme

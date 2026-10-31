@@ -6,8 +6,11 @@ import rclpy
 from geometry_msgs.msg import Twist, TwistStamped
 from rclpy.duration import Duration
 from rclpy.node import Node
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String  # String: durum yayını için
 from std_srvs.srv import SetBool, Trigger  # SetBool: mod servisi için
+
+from km_safety.collision import allowed_speed, path_clearance
 
 
 def clamp(value, low, high):
@@ -51,6 +54,23 @@ class SafetyNode(Node):
         self.declare_parameter('base_frame', 'base_footprint')  # çıkış komutunun çerçevesi
         self.base_frame = self.get_parameter('base_frame').value
 
+        # Çarpışma koruması (/scan): yol üzerindeki engele göre hız sınırı + LiDAR kaybında dur
+        self.declare_parameter('collision_enabled', True)
+        self.declare_parameter('lidar_x', 0.65)            # LiDAR'ın base_link'e göre x'i
+        self.declare_parameter('front_x', 0.75)            # aracın burnu (mesafe buradan)
+        self.declare_parameter('corridor_half_width', 0.65)  # araç yarı genişliği 0.5 + 0.15
+        self.declare_parameter('stop_margin', 0.40)        # engelin bu kadar önünde dur
+        self.declare_parameter('check_distance', 6.0)      # bu kadar ileriye bak
+        self.declare_parameter('scan_timeout', 0.5)        # /scan bu kadar gelmezse ileri gitme
+        c = {n: self.get_parameter(n).value for n in (
+            'collision_enabled', 'lidar_x', 'front_x', 'corridor_half_width', 'stop_margin',
+            'check_distance', 'scan_timeout')}
+        self.col = c
+        self.scan_points = []     # son /scan'deki engel noktaları (base_link)
+        self.scan_stamp = None
+        self.clearance = math.inf
+        self.scan_lost = False
+
         self.dt = 1.0 / rate_hz   # iki döngü arası süre
         self.last_tick = None
         self.v_out = 0.0          # en son gönderdiğimiz hız (rampa buradan devam eder)
@@ -70,6 +90,7 @@ class SafetyNode(Node):
         self.create_subscription(Twist, 'cmd_vel_manual', self.manual_cb, 10)
         self.create_subscription(Twist, 'cmd_vel_auto', self.auto_cb, 10)
         self.create_subscription(Bool, 'safety/estop', self.estop_cb, 10)
+        self.create_subscription(LaserScan, 'scan', self.scan_cb, 10)
         self.create_service(Trigger, 'safety/reset', self.reset_cb)
         self.create_service(SetBool, 'safety/set_mode', self.set_mode_cb)
 
@@ -85,6 +106,13 @@ class SafetyNode(Node):
         # Callback sadece kaydeder; karar vermek döngünün işi.
         self.manual_cmd = msg
         self.manual_stamp = self.get_clock().now()
+
+    def scan_cb(self, msg):
+        # LiDAR çerçevesindeki noktaları base_link'e taşı (LiDAR gövdeye sabit, sadece x farkı)
+        lx, a0, da = self.col['lidar_x'], msg.angle_min, msg.angle_increment
+        self.scan_points = [(r * math.cos(a0 + k * da) + lx, r * math.sin(a0 + k * da))
+                            for k, r in enumerate(msg.ranges) if math.isfinite(r)]
+        self.scan_stamp = self.get_clock().now()
 
     def auto_cb(self, msg):
         self.auto_cmd = msg
@@ -190,6 +218,13 @@ class SafetyNode(Node):
         # [1] Hız limiti
         target_v = clamp(target_v, -self.max_rev, self.max_vel)
 
+        # [1b] Çarpışma koruması: LiDAR kontrolü HER döngüde (araç dururken de kesinti fark
+        # edilsin); hız sınırı sadece ileri (arkada sensör yok, geri hız zaten 0.5 m/s).
+        if self.col['collision_enabled']:
+            limit = self.collision_limit()
+            if target_v > 0.0:
+                target_v = min(target_v, limit)
+
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
         self.v_out = self.ramp(self.v_out, target_v, dt)
 
@@ -197,6 +232,25 @@ class SafetyNode(Node):
         self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
         self.w_out = self.curv * self.v_out
         self.send(self.v_out, self.w_out)
+
+    def collision_limit(self):
+        """Yol üzerindeki engele göre izin verilen ileri hız. LiDAR verisi yoksa 0."""
+        lost = (self.scan_stamp is None or self.get_clock().now() - self.scan_stamp
+                > Duration(seconds=self.col['scan_timeout']))
+        # Durum değişince bir kez log. İki ayrı satır: rclpy aynı satırdan farklı seviyede
+        # log basılmasına izin vermiyor (ValueError; testte safety_node'u çökertti).
+        if lost and not self.scan_lost:
+            self.get_logger().error('LiDAR (/scan) kesildi -> ileri hareket yok')
+        elif not lost and self.scan_lost:
+            self.get_logger().info('/scan geliyor -> çarpışma koruması aktif')
+        self.scan_lost = lost
+        if lost:
+            self.clearance = math.nan
+            return 0.0
+        self.clearance = path_clearance(self.scan_points, self.curv,
+                                        self.col['corridor_half_width'], self.col['front_x'],
+                                        self.col['check_distance'])
+        return allowed_speed(self.clearance, self.max_decel, self.col['stop_margin'])
 
     def send(self, v, w):
         # Controller'a giden TEK yayın noktası. Damga: komutun üretildiği an (sim zamanı).
@@ -217,7 +271,8 @@ class SafetyNode(Node):
         msg = String()
         msg.data = (f'mode={self.mode_name()} estop={self.estop} '
                     f'cmd={"TIMEOUT" if self.timed_out else "OK"} '
-                    f'v={self.v_out:.2f} w={self.w_out:.2f}')
+                    f'v={self.v_out:.2f} w={self.w_out:.2f} '
+                    f'obs={"LOST" if self.scan_lost else f"{self.clearance:.2f}"}')
         self.status_pub.publish(msg)
 
 
