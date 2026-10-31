@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'ground_filter = km_perception.ground_filter_node:main',
         ],
     },
 )

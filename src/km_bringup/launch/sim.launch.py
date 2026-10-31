@@ -43,6 +43,7 @@ def generate_launch_description():
     teleop_yaml = os.path.join(bringup_share, 'config', 'teleop.yaml')
     gazebo_yaml = os.path.join(bringup_share, 'config', 'gazebo_params.yaml')
     ekf_yaml = os.path.join(bringup_share, 'config', 'ekf.yaml')
+    perception_yaml = os.path.join(bringup_share, 'config', 'perception.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -111,6 +112,12 @@ def generate_launch_description():
         output='screen', parameters=[ekf_yaml, {'use_sim_time': True}],
         remappings=[('odometry/filtered', '/odometry/global')])
 
+    # Algı: 3D LiDAR -> zemin ayırma -> /scan (sadece LiDAR'lı araçta)
+    ground_filter = Node(
+        package='km_perception', executable='ground_filter', name='ground_filter',
+        output='screen', parameters=[perception_yaml, {'use_sim_time': True}],
+        condition=IfCondition(LaunchConfiguration('lidar')))
+
     # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
     panel = Node(
         package='km_teleop', executable='drive_panel', name='teleop_panel', output='screen',
@@ -126,4 +133,4 @@ def generate_launch_description():
 
     return LaunchDescription(
         [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann,
-         safety, panel, ekf_local, gps_to_map, ekf_global])
+         safety, panel, ekf_local, gps_to_map, ekf_global, ground_filter])
