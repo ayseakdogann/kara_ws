@@ -45,6 +45,7 @@ def generate_launch_description():
     gazebo_yaml = os.path.join(bringup_share, 'config', 'gazebo_params.yaml')
     ekf_yaml = os.path.join(bringup_share, 'config', 'ekf.yaml')
     perception_yaml = os.path.join(bringup_share, 'config', 'perception.yaml')
+    autonomy_yaml = os.path.join(bringup_share, 'config', 'autonomy.yaml')
 
     # Gazebo, world icindeki model://karamuhafiz_base/... yolunu bu klasorde arar.
     models_dir = os.path.dirname(base_share)
@@ -61,6 +62,9 @@ def generate_launch_description():
     declared.append(DeclareLaunchArgument(
         'lidar', default_value='true',
         description='true: sonar yerine LiDAR; false: araç verildiği hâliyle'))
+    declared.append(DeclareLaunchArgument(
+        'waypoints', default_value=os.path.join(bringup_share, 'config', 'waypoints.yaml'),
+        description='Otonomi rotası (map = Gazebo dünya koordinatları)'))
     declared.append(DeclareLaunchArgument(
         'gui', default_value='true', description='Gazebo penceresini aç (false: sadece fizik)'))
 
@@ -122,6 +126,13 @@ def generate_launch_description():
         output='screen', parameters=[perception_yaml, {'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('lidar')))
 
+    # Otonomi: rota takibi -> /cmd_vel_auto (safety_node AUTO modda dinler). BEKLE'de başlar.
+    path_follower = Node(
+        package='km_autonomy', executable='path_follower', name='path_follower',
+        output='screen',
+        parameters=[autonomy_yaml, {'use_sim_time': True,
+                                    'waypoints_file': LaunchConfiguration('waypoints')}])
+
     # Sürüş paneli: sadece /cmd_vel_manual'a yazar, controller'a doğrudan erişimi yok.
     panel = Node(
         package='km_teleop', executable='drive_panel', name='teleop_panel', output='screen',
@@ -137,4 +148,5 @@ def generate_launch_description():
 
     return LaunchDescription(
         [set_model_path, *declared, rsp, gazebo, spawn, start_jsb, start_ackermann,
-         safety, panel, ekf_local, gps_to_map, ekf_global, ground_filter])
+         safety, panel, ekf_local, gps_to_map, ekf_global, ground_filter,
+         path_follower])

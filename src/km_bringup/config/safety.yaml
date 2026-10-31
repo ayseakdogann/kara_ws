@@ -23,7 +23,8 @@ safety_node:              # node adıyla BİREBİR aynı olmalı, yoksa sessizce
     collision_enabled: true     # launch'ta lidar:=false ise kapatılır (/scan olmaz)
     lidar_x: 0.65               # LiDAR'ın base_link'e göre x'i (km_description ile aynı)
     front_x: 0.75               # aracın burnu: mesafe buradan ölçülür
-    corridor_half_width: 0.65   # araç yarı genişliği ~0.5 + 0.15 pay
+    corridor_half_width: 0.58   # teker dış yüzü ±0.53 + 5 cm. 0.65 iken slalomda yandaki
+                                # koni koridora girip aracı kilitliyordu (31 Ekim)
     stop_margin: 0.50           # engelin önünde durma payı. 0.40 iken 1 m/s'de 0.28 m'de
                                 # durdu: LiDAR 10 Hz + algı gecikmesi ~0.1 m yutuyor
     check_distance: 6.0         # bu kadar ileriye bakılır

@@ -58,7 +58,7 @@ class SafetyNode(Node):
         self.declare_parameter('collision_enabled', True)
         self.declare_parameter('lidar_x', 0.65)            # LiDAR'ın base_link'e göre x'i
         self.declare_parameter('front_x', 0.75)            # aracın burnu (mesafe buradan)
-        self.declare_parameter('corridor_half_width', 0.65)  # araç yarı genişliği 0.5 + 0.15
+        self.declare_parameter('corridor_half_width', 0.58)  # teker dışı 0.53 + 0.05
         self.declare_parameter('stop_margin', 0.40)        # engelin bu kadar önünde dur
         self.declare_parameter('check_distance', 6.0)      # bu kadar ileriye bak
         self.declare_parameter('scan_timeout', 0.5)        # /scan bu kadar gelmezse ileri gitme

@@ -39,8 +39,10 @@ def path_clearance(points, curvature, half_width, front_x, max_dist):
                 continue
             s = abs(R) * theta
         d = s - front_x
-        if d < max_dist:
-            best = min(best, max(d, 0.0))
+        # Burnun gerisindeki nokta aracın YANINDADIR (slalomda yanından geçilen koni):
+        # durmak onu çözmez, sayarsak araç kilitlenir (31 Ekim ilk otonom koşu bulgusu).
+        if 0.0 < d < max_dist:
+            best = min(best, d)
     return best
 
 

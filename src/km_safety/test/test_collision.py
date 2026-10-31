@@ -8,7 +8,7 @@ import math
 
 from km_safety.collision import allowed_speed, path_clearance
 
-HW, FRONT, MAXD = 0.65, 0.75, 6.0
+HW, FRONT, MAXD = 0.58, 0.75, 6.0
 
 
 def clr(points, curv=0.0):
@@ -31,6 +31,11 @@ def test_duz_yanda_engel_yolda_degil():
 
 def test_arkada_engel_sayilmaz():
     assert math.isinf(clr([(-2.0, 0.0)]))
+
+
+def test_yandaki_koni_yolu_kapatmaz():
+    # Slalom: koni burnun gerisinde, aracın yanında (yanlamasına 0.55 m < koridor). Kilitlememeli.
+    assert math.isinf(clr([(0.3, 0.55), (0.6, -0.55)]))
 
 
 def test_uzak_engel_bakilmaz():

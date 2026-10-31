@@ -1,0 +1,22 @@
+# Otonomi (km_autonomy/path_follower): waypoint rotası + pure pursuit + görev durum makinesi.
+# Hız/direksiyon/çarpışma sınırları ayrıca safety_node'da uygulanır (son söz onda).
+path_follower:                  # node adıyla BİREBİR aynı
+  ros__parameters:
+    # waypoints_file launch'ta verilir (config/waypoints.yaml; waypoints:=<yol> ile değişir)
+    rate_hz: 20.0               # sabit yayın: safety watchdog 0.3 s
+    rear_axle_x: -0.55          # pure pursuit referansı: arka dingil (URDF teker x=±0.55)
+
+    lookahead_min: 1.5          # bakış mesafesi Ld = clamp(min + gain·v, min, max)
+    lookahead_gain: 0.8         # küçük Ld: rotaya sıkı ama zikzak; büyük: yumuşak ama viraj keser
+    lookahead_max: 3.0
+
+    cruise_speed: 1.0           # düz yolda hedef hız (safety sınırı 1.5)
+    max_lat_accel: 0.5          # viraj: v ≤ √(a/|κ|); en keskin dönüşte (κ 0.46) ~1.04 m/s
+    slope_pitch_deg: 8.0        # bundan dik eğimde (yokuş, yan eğim girişi) yavaşla
+    slope_speed: 0.5
+    goal_tolerance: 0.8         # son noktaya bu kadar yaklaşınca BİTTİ, dur
+    slowdown_dist: 3.0          # son 3 m'de doğrusal yavaşla
+    min_speed: 0.25
+
+    search_window: 15           # en yakın nokta araması 15 nokta (~15 m) ileriye: yan şeride atlama
+    pose_timeout: 0.5           # /odometry/global bu kadar eskiyse KONUM_YOK (dur)
