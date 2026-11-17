@@ -176,7 +176,7 @@ Orijinal araç: `ros2 launch km_bringup sim.launch.py lidar:=false`.
 
 ---
 
-## 7. Kayıtlar (rosbag)
+## 7. Kayıtlar ve videolar
 
 ```bash
 ros2 run km_bringup record_bag.sh <etiket>      # ~/kara_ws/bags/<etiket>_<tarih>/
@@ -187,7 +187,13 @@ ros2 bag info <kayıt>
 | `manual_2026-10-19_22-39-53` | Manuel sürüş, tam parkur, 210 s, e-stop dahil |
 | `auto_2026-11-17_23-36-40` | Otonom görev, tam parkur, güncel kod; 146 s kayıt (140 s hareket), `/autonomy/status` dahil |
 
-Kayıtlar boyutları nedeniyle depoda değildir (`bags/` .gitignore'da), ayrıca teslim edilir.
+Kayıtlar ve videolar boyutları nedeniyle depoda değil, GitHub **Releases → Teslim v1.0**
+sayfasındadır (`teslim_rosbag.zip`, `karamuhafiz_otonom.mp4`, `karamuhafiz_manuel.mp4`).
+
+| Video | Süre | İçerik |
+|---|---|---|
+| `karamuhafiz_otonom.mp4` | 2 dk 52 s | Panelde G ile görev başlar; araç tam parkuru müdahalesiz tamamlar, bitişte durur |
+| `karamuhafiz_manuel.mp4` | 3 dk 15 s | Sürüş paneliyle tam parkur; E-STOP ve reset; çarpışma koruması aracı koni önünde iki kez durdurur |
 
 ---
 
