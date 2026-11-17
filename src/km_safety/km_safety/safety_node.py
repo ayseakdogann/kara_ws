@@ -236,7 +236,8 @@ class SafetyNode(Node):
         if self.p['collision_enabled']:
             limit = self.collision_limit()
             if target_v > 0.0:
-                self.log_blocked(limit < self.stop_vel)
+                if not self.scan_lost:   # LiDAR yokken sebep "kesildi" logunda; "engel" yanıltır
+                    self.log_blocked(limit < self.stop_vel)
                 target_v = min(target_v, limit)
 
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
