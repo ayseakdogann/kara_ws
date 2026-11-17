@@ -5,6 +5,7 @@ import math
 import rclpy
 from geometry_msgs.msg import Twist, TwistStamped
 from rclpy.duration import Duration
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String  # String: durum yayını için
@@ -306,7 +307,7 @@ def main(args=None):
     node = SafetyNode()
     try:
         rclpy.spin(node)        # callback ve timer'ları çalıştırmaya devam et
-    except KeyboardInterrupt:   # Ctrl+C
+    except (KeyboardInterrupt, ExternalShutdownException):   # Ctrl+C ya da launch SIGTERM
         pass
     finally:
         node.destroy_node()
