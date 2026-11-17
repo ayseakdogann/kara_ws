@@ -91,6 +91,7 @@ class PathFollower(Node):
     def start_cb(self, request, response):
         if not self.pose_ok():
             response.success, response.message = False, 'Reddedildi: konum (EKF) yok'
+            self.get_logger().warn(response.message)
             return response
         x, y, _ = self.pose
         # Başlangıç durumunu ele al: rotanın neresindeysek en yakın noktadan devam et
@@ -114,6 +115,7 @@ class PathFollower(Node):
                 < Duration(seconds=self.p['pose_timeout']))
 
     def loop(self):
+        v_prev = self.v_cmd             # bakış mesafesi bir önceki komut hızına göre
         self.v_cmd = self.kappa = 0.0
         if self.state in (SUR, KONUM_YOK):
             if not self.pose_ok():
@@ -124,13 +126,13 @@ class PathFollower(Node):
                 if self.state == KONUM_YOK:
                     self.get_logger().info('Konum geri geldi -> devam')
                 self.state = SUR
-                self.drive_step()
+                self.drive_step(v_prev)
         out = Twist()
         out.linear.x = self.v_cmd
         out.angular.z = self.kappa * self.v_cmd
         self.cmd_pub.publish(out)
 
-    def drive_step(self):
+    def drive_step(self, v_prev):
         x, y, yaw = self.pose
         p = self.p
         # Arka dingilin dünyadaki yeri (pure pursuit referansı)
@@ -146,7 +148,7 @@ class PathFollower(Node):
         # İlerleme: sadece ileri, pencere içinde (yılan parkurda yan şeride atlama)
         self.idx = nearest_index(self.points, x, y, start=self.idx, window=p['search_window'])
         ld = min(p['lookahead_max'],
-                 max(p['lookahead_min'], p['lookahead_min'] + p['lookahead_gain'] * self.v_cmd))
+                 max(p['lookahead_min'], p['lookahead_min'] + p['lookahead_gain'] * v_prev))
         t = lookahead_point(self.points, self.idx, rx, ry, ld)
         self.kappa = curvature(rx, ry, yaw, *self.points[t])
         # Kalan yol (rota boyunca, kaba): bitişe doğrusal yavaşlama için

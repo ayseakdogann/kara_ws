@@ -48,16 +48,17 @@ class GpsToMap(Node):
 
     def __init__(self):
         super().__init__('gps_to_map')
-        self.declare_parameter('origin_lat', 0.0)       # map (0,0) noktasının enlemi
-        self.declare_parameter('origin_lon', 0.0)       # map (0,0) noktasının boylamı
-        self.declare_parameter('map_yaw_enu', math.pi)  # map x ekseninin ENU'daki yönü (rad)
-        self.declare_parameter('position_std', 0.5)     # GPS'e verilecek belirsizlik (m)
-        self.declare_parameter('map_frame', 'map')
-        self.declare_parameter('base_frame', 'base_footprint')
-        p = {n: self.get_parameter(n).value for n in (
-            'origin_lat', 'origin_lon', 'map_yaw_enu', 'position_std', 'map_frame',
-            'base_frame')}
-        self.p = p
+        defaults = {
+            'origin_lat': 0.0,          # map (0,0) noktasının enlemi
+            'origin_lon': 0.0,          # map (0,0) noktasının boylamı
+            'map_yaw_enu': math.pi,     # map x ekseninin ENU'daki yönü (rad)
+            'position_std': 0.5,        # GPS'e verilecek belirsizlik (m)
+            'map_frame': 'map',
+            'base_frame': 'base_footprint',
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+        self.p = p = {name: self.get_parameter(name).value for name in defaults}
         self.var = p['position_std'] ** 2
 
         self.pub = self.create_publisher(Odometry, 'odometry/gps', 10)

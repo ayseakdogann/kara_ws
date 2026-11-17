@@ -105,6 +105,7 @@ Görev sırasında e-stop: **X** (görevi durdur) → **R** (reset) → **G** (d
 
 | Katman | Davranış | Parametre (`safety.yaml`) |
 |---|---|---|
+| Girdi doğrulama | NaN/inf içeren komut reddedilir, yok sayılır (watchdog durdurur) | — |
 | Mod seçimi | MANUAL'de sadece panel, AUTO'da sadece otonomi dinlenir; diğeri **tamamen yok sayılır** | `set_mode`: araç dururken |
 | Watchdog | Seçili kaynaktan komut gelmezse kontrollü (rampalı) duruş. 2. katman: controller `reference_timeout` 0.5 s | `cmd_timeout: 0.3` |
 | Hız / ivme | İleri 1.5, geri 0.5 m/s; hızlanma 0.8, frenleme 1.5 m/s² (ölçülen süreyle) | `max_*` |
@@ -115,7 +116,8 @@ Görev sırasında e-stop: **X** (görevi durdur) → **R** (reset) → **G** (d
 
 **Doğrulamalar:** watchdog 0.30 s'de tetikleniyor (log zaman damgaları); güvenlik döngüsü 49.9 Hz
 (std 0.4 ms); 0→0.6 m/s 0.75 s, 0.6→0 0.4 s; koniye 1 m/s → ~0.35 m kala durdu; LiDAR node'u
-öldürülünce ileri hareket yok; safety_node çöktüğünde controller timeout'u aracı durdurdu.
+öldürülünce ileri hareket yok; safety_node çöktüğünde controller timeout'u aracı durdurdu;
+NaN/inf hız ve dönüş komutlarında araca giden komut 0 kaldı (geçerli komut normal iletildi).
 
 ---
 

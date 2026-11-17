@@ -21,27 +21,28 @@ class GroundFilter(Node):
 
     def __init__(self):
         super().__init__('ground_filter')
-        # Zemin ayırma
-        self.declare_parameter('sensor_height', 0.78)        # LiDAR'ın yerden yüksekliği (ölçülen)
-        self.declare_parameter('max_slope_deg', 35.0)        # bundan yatık = zemin (yokuş 24°)
-        self.declare_parameter('min_obstacle_height', 0.15)  # bundan alçak dik adım = tümsek
-        self.declare_parameter('max_obstacle_height', 1.6)   # yerden daha yüksek: engel değil
-        # LiDAR geometrisi (km_description xacro argümanlarıyla AYNI olmalı)
-        self.declare_parameter('v_min_deg', -15.0)
-        self.declare_parameter('v_step_deg', 2.0)
-        self.declare_parameter('h_min_deg', -135.0)
-        self.declare_parameter('h_step_deg', 0.5)
-        self.declare_parameter('h_samples', 541)
-        self.declare_parameter('range_min', 0.15)
-        self.declare_parameter('range_max', 20.0)
-        # Aracın kendi alanı, LiDAR çerçevesinde (LiDAR base_link x=+0.65'te; gövde x -0.75..0.75)
-        self.declare_parameter('footprint_x', [-1.45, 0.15])
-        self.declare_parameter('footprint_y', [-0.60, 0.60])
-        p = {n: self.get_parameter(n).value for n in (
-            'sensor_height', 'max_slope_deg', 'min_obstacle_height', 'max_obstacle_height',
-            'v_min_deg', 'v_step_deg', 'h_min_deg', 'h_step_deg', 'h_samples', 'range_min',
-            'range_max', 'footprint_x', 'footprint_y')}
-        self.p = p
+        defaults = {
+            # Zemin ayırma
+            'sensor_height': 0.78,         # LiDAR'ın yerden yüksekliği (ölçülen)
+            'max_slope_deg': 35.0,         # bundan yatık = zemin (yokuş 24°)
+            'min_obstacle_height': 0.15,   # bundan alçak dik adım = tümsek
+            'max_obstacle_height': 1.6,    # yerden daha yüksek: engel değil
+            # LiDAR geometrisi (km_description xacro argümanlarıyla AYNI olmalı)
+            'v_min_deg': -15.0,
+            'v_step_deg': 2.0,
+            'h_min_deg': -135.0,
+            'h_step_deg': 0.5,
+            'h_samples': 541,
+            'range_min': 0.15,
+            'range_max': 20.0,
+            # Aracın kendi alanı, LiDAR çerçevesinde (LiDAR base_link x=+0.65'te; gövde
+            # x -0.75..0.75)
+            'footprint_x': [-1.45, 0.15],
+            'footprint_y': [-0.60, 0.60],
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+        self.p = p = {name: self.get_parameter(name).value for name in defaults}
         self.v_min, self.v_step = math.radians(p['v_min_deg']), math.radians(p['v_step_deg'])
         self.h_min, self.h_step = math.radians(p['h_min_deg']), math.radians(p['h_step_deg'])
 

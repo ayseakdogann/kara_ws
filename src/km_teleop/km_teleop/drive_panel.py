@@ -46,18 +46,20 @@ class TeleopNode(Node):
     def __init__(self):
         super().__init__('teleop_panel')
 
-        self.declare_parameter('publish_rate_hz', 20.0)    # watchdog için sabit yayın hızı
-        self.declare_parameter('max_forward_speed', 1.5)   # hız seviyesi üst sınırı
-        self.declare_parameter('max_reverse_speed', 0.5)   # geri vites hızı üst sınırı
-        self.declare_parameter('default_speed', 0.6)       # açılıştaki hız seviyesi
-        self.declare_parameter('speed_step', 0.1)          # Q/E ile seviye değişimi
-        self.declare_parameter('max_steering_angle', 0.47)  # sanal açı, safety ile aynı
-        self.declare_parameter('steer_rate', 0.8)          # A/D basılıyken açı değişimi (rad/s)
-        self.declare_parameter('steer_return_rate', 1.5)   # bırakınca ortalanma hızı (rad/s)
-        self.declare_parameter('wheelbase', 1.10)
-        self.p = {name: self.get_parameter(name).value for name in (
-            'publish_rate_hz', 'max_forward_speed', 'max_reverse_speed', 'default_speed',
-            'speed_step', 'max_steering_angle', 'steer_rate', 'steer_return_rate', 'wheelbase')}
+        defaults = {
+            'publish_rate_hz': 20.0,     # watchdog için sabit yayın hızı
+            'max_forward_speed': 1.5,    # hız seviyesi üst sınırı
+            'max_reverse_speed': 0.5,    # geri vites hızı üst sınırı
+            'default_speed': 0.6,        # açılıştaki hız seviyesi
+            'speed_step': 0.1,           # Q/E ile seviye değişimi
+            'max_steering_angle': 0.47,  # sanal açı, safety ile aynı
+            'steer_rate': 0.8,           # A/D basılıyken açı değişimi (rad/s)
+            'steer_return_rate': 1.5,    # bırakınca ortalanma hızı (rad/s)
+            'wheelbase': 1.10,
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+        self.p = {name: self.get_parameter(name).value for name in defaults}
 
         self.cmd_pub = self.create_publisher(Twist, 'cmd_vel_manual', 10)
         self.estop_pub = self.create_publisher(Bool, 'safety/estop', 10)

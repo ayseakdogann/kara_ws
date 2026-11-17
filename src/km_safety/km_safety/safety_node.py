@@ -75,6 +75,7 @@ class SafetyNode(Node):
         self.manual_stamp = None
         self.auto_cmd = Twist()
         self.auto_stamp = None
+        self.bad_input = set()  # geçersiz (NaN/inf) komut gönderen kaynaklar (log için)
 
         self.auto_mode = False  # False = MANUAL, True = AUTO. Başlangıç: MANUAL
         self.timed_out = True   # başlangıçta komut yok sayılır -> araç durur
@@ -97,8 +98,20 @@ class SafetyNode(Node):
 
     def manual_cb(self, msg):
         # Callback sadece kaydeder; karar vermek döngünün işi.
-        self.manual_cmd = msg
-        self.manual_stamp = self.get_clock().now()
+        if self.valid(msg, 'cmd_vel_manual'):
+            self.manual_cmd = msg
+            self.manual_stamp = self.get_clock().now()
+
+    def valid(self, msg, source):
+        # NaN/inf komut reddedilir ve zaman damgası güncellenmez -> watchdog aracı durdurur.
+        # Neden şart: NaN ile her karşılaştırma False döner, clamp(NaN) azami hızı verirdi.
+        if math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z):
+            self.bad_input.discard(source)
+            return True
+        if source not in self.bad_input:    # kaynak başına bir kez logla
+            self.get_logger().error(f'{source}: geçersiz komut (NaN/inf) reddedildi')
+            self.bad_input.add(source)
+        return False
 
     def scan_cb(self, msg):
         # LiDAR çerçevesindeki noktaları base_link'e taşı (LiDAR gövdeye sabit, sadece x farkı)
@@ -108,8 +121,9 @@ class SafetyNode(Node):
         self.scan_stamp = self.get_clock().now()
 
     def auto_cb(self, msg):
-        self.auto_cmd = msg
-        self.auto_stamp = self.get_clock().now()
+        if self.valid(msg, 'cmd_vel_auto'):
+            self.auto_cmd = msg
+            self.auto_stamp = self.get_clock().now()
 
     def mode_name(self):
         return 'AUTO' if self.auto_mode else 'MANUAL'
@@ -122,7 +136,11 @@ class SafetyNode(Node):
 
     def is_fresh(self, stamp):
         # Komut cmd_timeout'tan daha yeni mi? (watchdog'un kalbi)
-        return stamp is not None and self.get_clock().now() - stamp < self.cmd_timeout
+        # Yaş negatifse saat geri gitmiş (Gazebo reset): komut "gelecekten" sayılmasın, bayat.
+        if stamp is None:
+            return False
+        age = self.get_clock().now() - stamp
+        return Duration() <= age < self.cmd_timeout
 
     def estop_cb(self, msg):
         # Sadece "bas" sinyali dinlenir; False mesajı e-stop'u KALDIRMAZ (kilitlenme).
@@ -206,6 +224,9 @@ class SafetyNode(Node):
         # Komut v≈0 (fren) ya da watchdog ise son κ korunur: araç aynı yay üzerinde durur.
         if fresh and abs(cmd.linear.x) > self.stop_vel:
             self.curv = cmd.angular.z / cmd.linear.x
+        # Direksiyon limiti eğrilik üzerinde. Çarpışma kontrolünden ÖNCE: koridor, aracın
+        # gerçekten çizeceği (sınırlanmış) yay üzerinde aranmalı, istenen daha keskin yayda değil.
+        self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
 
         # [1] Hız limiti
         target_v = clamp(target_v, -self.max_rev, self.max_vel)
@@ -221,8 +242,7 @@ class SafetyNode(Node):
         # [2] Rampa: hız bir döngüde en fazla limit*dt kadar değişebilir
         self.v_out = self.ramp(self.v_out, target_v, dt)
 
-        # [3] Direksiyon limiti eğrilik üzerinde, sonra ω = κ · v_out (v=0 ise ω=0)
-        self.curv = clamp(self.curv, -self.max_curv, self.max_curv)
+        # [3] ω = κ · v_out (v=0 ise ω=0); κ yukarıda sınırlandı
         self.w_out = self.curv * self.v_out
         self.send(self.v_out, self.w_out)
 
@@ -232,7 +252,9 @@ class SafetyNode(Node):
                 > Duration(seconds=self.p['scan_timeout']))
         # Durum değişince bir kez log. İki ayrı satır: rclpy aynı satırdan farklı seviyede
         # log basılmasına izin vermiyor (ValueError; testte safety_node'u çökertti).
-        if lost and not self.scan_lost:
+        if lost and not self.scan_lost and self.scan_stamp is None:
+            self.get_logger().warn('LiDAR (/scan) bekleniyor -> gelene kadar ileri hareket yok')
+        elif lost and not self.scan_lost:
             self.get_logger().error('LiDAR (/scan) kesildi -> ileri hareket yok')
         elif not lost and self.scan_lost:
             self.get_logger().info('/scan geliyor -> çarpışma koruması aktif')
