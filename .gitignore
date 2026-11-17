@@ -9,3 +9,8 @@ bags/
 __pycache__/
 *.pyc
 .vscode/
+
+# Kişisel çalışma notları (teslim reposunda yok)
+CLAUDE.md
+docs/durum_ozeti.*
+docs/sinav_calisma.md

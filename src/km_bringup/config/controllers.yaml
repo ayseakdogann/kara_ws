@@ -13,7 +13,7 @@ ackermann_steering_controller:
   ros__parameters:
     use_sim_time: true
 
-    # SIRA ÖNEMLİ: controller [sağ, sol] bekliyor (deneyle doğrulandı, bkz. CLAUDE.md)
+    # SIRA ÖNEMLİ: controller [sağ, sol] bekliyor (deneyle doğrulandı, bkz. teknik rapor: direksiyon deneyi)
     front_wheels_names: [front_r_steer_joint, front_l_steer_joint]  # direksiyon
     rear_wheels_names: [rear_r_joint, rear_l_joint]                 # çekiş
 

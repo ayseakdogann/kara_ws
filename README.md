@@ -8,7 +8,7 @@ görevine** kadar bütün yazılım: güvenlik kapısı, sürüş paneli, sensö
 
 | Sonuç | Değer |
 |---|---|
-| Tam parkur otonom (resmî başlangıç → bitiş) | **157 s, 129.6 m**, rotadan en büyük sapma **0.16 m**, bitişte durur |
+| Tam parkur otonom (resmî başlangıç → bitiş) | **140 s** (simülasyon saati), **129.5 m**, rotadan sapma ort. **0.05 m**, en çok **0.25 m**; bitişte durur |
 | Lokalizasyon hatası (dünya koordinatında, 131 m sürüş) | **RMS 0.13 m** (tekerlek odometrisi: 1.65 m) |
 | Çarpışma koruması | 1 m/s ile koniye giden araç ~0.35 m kala kendiliğinden durur |
 | Güvenlik döngüsü | 50 Hz, watchdog 0.3 s, kilitlenen e-stop, LiDAR kaybında ileri hareket yok |
@@ -185,7 +185,7 @@ ros2 bag info <kayıt>
 | Kayıt | İçerik |
 |---|---|
 | `manual_2026-10-19_22-39-53` | Manuel sürüş, tam parkur, 210 s, e-stop dahil |
-| `auto_2026-10-31_20-10-39` | Otonom görev, tam parkur, 157 s, `/autonomy/status` dahil (temiz klondan kuruldu) |
+| `auto_2026-11-17_23-36-40` | Otonom görev, tam parkur, güncel kod; 146 s kayıt (140 s hareket), `/autonomy/status` dahil |
 
 Kayıtlar boyutları nedeniyle depoda değildir (`bags/` .gitignore'da), ayrıca teslim edilir.
 
@@ -227,3 +227,12 @@ modülleridir; testler simülasyon gerektirmez.
   doldurulmalıdır (düz çizgiler virajda bariyere yaklaşabilir; çarpışma koruması durdurur).
 - Gazebo dünyasında GPS orijini (enlem/boylam 0,0) tanımsız olduğu için `navsat_transform`
   çalışmadı; yerine `gps_to_map` yazıldı (GPS dünyaya göre 180° dönük, ölçümle düzeltildi).
+
+---
+
+## 11. Geliştirme notu
+
+Geliştirmede Anthropic'in **Claude Code** yapay zekâ asistanı kod yazımı, test ve dokümantasyonda
+kullanıldı; bu commit'ler geçmişte `Co-Authored-By: Claude` satırıyla görünür. Tasarım kararları
+(3D LiDAR seçimi ve konumu, güvenlik kapısı mimarisi, lokalizasyon yaklaşımı) birlikte verildi;
+bütün sonuçlar simülasyonda ölçülerek doğrulandı.
