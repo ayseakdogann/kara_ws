@@ -14,3 +14,8 @@ __pycache__/
 CLAUDE.md
 docs/durum_ozeti.*
 docs/sinav_calisma.md
+
+# Yarışmanın verdiği araç/parkur dosyaları paylaşılmaz (package.xml ve CMakeLists.txt bizim)
+src/karamuhafiz_base/*
+!src/karamuhafiz_base/package.xml
+!src/karamuhafiz_base/CMakeLists.txt

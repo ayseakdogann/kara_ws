@@ -62,6 +62,14 @@ TF ağacı: `map → odom → base_footprint → base_link → sensörler` (REP-
 
 ## 2. Kurulum ve çalıştırma
 
+**Verilen dosyalar:** Araç modeli ve parkur (`urdf/`, `worlds/`, `meshes/`, `model.config`) yarışma
+tarafından verilmiştir ve bu depoda paylaşılmaz. Bu dosyaları `src/karamuhafiz_base/` altına
+koyun (`package.xml` ve `CMakeLists.txt` depoda). Değiştirilmediklerini doğrulamak için:
+
+```bash
+cd ~/kara_ws/src/karamuhafiz_base && sha256sum -c ../../ORIJINAL_SHA256.txt   # 13 dosya: OK
+```
+
 ```bash
 cd ~/kara_ws
 colcon build
@@ -239,6 +247,6 @@ modülleridir; testler simülasyon gerektirmez.
 ## 11. Geliştirme notu
 
 Geliştirmede Anthropic'in **Claude Code** yapay zekâ asistanı kod yazımı, test ve dokümantasyonda
-kullanıldı; bu commit'ler geçmişte `Co-Authored-By: Claude` satırıyla görünür. Tasarım kararları
+kullanıldı. Tasarım kararları
 (3D LiDAR seçimi ve konumu, güvenlik kapısı mimarisi, lokalizasyon yaklaşımı) birlikte verildi;
 bütün sonuçlar simülasyonda ölçülerek doğrulandı.
