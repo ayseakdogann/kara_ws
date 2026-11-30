@@ -30,7 +30,7 @@ uygulanır; komutu kim üretirse üretsin araç bu sınırları aşamaz.
 | Paket | Görevi |
 |---|---|
 | `karamuhafiz_base` | **Verilen** araç ve parkur dosyaları. Dokunulmadı (`ORIJINAL_SHA256.txt` ile doğrulanabilir) |
-| `km_description` | Araç tanımı: verilen URDF'nin kopyası, **sonarlar yerine 3D LiDAR** (izinli değişiklik, bkz. §6) |
+| `km_description` | Araç değişikliği: **sonarlar yerine 3D LiDAR** (`lidar.urdf.xacro`; izinli değişiklik, bkz. §6) |
 | `km_bringup` | Launch dosyaları, bütün YAML ayarları, kayıt/oynatma/analiz araçları |
 | `km_safety` | `safety_node`: güvenlik kapısı + çarpışma koruması |
 | `km_teleop` | `drive_panel`: Qt sürüş paneli (manuel sürüş, e-stop, mod, görev başlatma) |
@@ -173,11 +173,10 @@ yokuşu ~0.9 m'de duvar sanıyordu; ölçüldü); slalom konileri doğru mesafed
 ## 6. Araç değişikliği: sonar → 3D LiDAR
 
 Yazılım liderinin izniyle gerçek araçta **sonarlar çıkarılıp LiDAR takılacak**; simülasyon bunu
-yansıtır. `karamuhafiz_base` içindeki verilen dosyaya **dokunulmadı**: `km_description` içinde
-kopyası tutulur ve aradaki tek fark sonar bölümünün yerine LiDAR bölümünün gelmesidir:
-```bash
-diff src/karamuhafiz_base/urdf/karamuhafiz.urdf.xacro src/km_description/urdf/karamuhafiz_lidar.urdf.xacro
-```
+yansıtır. `karamuhafiz_base` içindeki verilen dosyaya **dokunulmadı**. Launch (`lidar:=true`) verilen
+araç dosyasını okur ve sonar bölümünü (`corner_sonar` makrosu + 6 çağrı) bellekte
+`km_description/urdf/lidar.urdf.xacro` ile değiştirir (`sim.launch.py`, `with_lidar`). Değişikliğin
+tamamı bu dosyadır; verilen dosya beklenen biçimde değilse launch açık bir hatayla durur.
 LiDAR: 3D, 16 katman (±15°), 270°, 0.15–20 m, 10 Hz; gövdenin üstünde, taretin önünde, gövdeye
 sabit (yerden ~0.8 m). **Neden 3D:** 2D LiDAR 24° yokuşu duvar sanıyor (simülasyonda ölçüldü).
 Orijinal araç: `ros2 launch km_bringup sim.launch.py lidar:=false`.

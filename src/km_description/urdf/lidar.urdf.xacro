@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  km_description/urdf/lidar.urdf.xacro: araca eklenen 3D LiDAR (sonarların yerine).
+  Verilen araç dosyası (karamuhafiz_base/urdf/karamuhafiz.urdf.xacro) depoda paylaşılmaz ve
+  DEĞİŞTİRİLMEZ. km_bringup/launch/sim.launch.py lidar:=true iken o dosyayı okur, sonar bloğunu
+  (corner_sonar makrosu + 6 çağrı) bellekte bu dosyanın include'u ile değiştirir ve xacro'yu işler.
+  Orijinal araç için: ros2 launch km_bringup sim.launch.py lidar:=false
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ================================================================== -->
+  <!--  3D LiDAR (km_description): SONARLARIN YERİNE                       -->
+  <!-- ================================================================== -->
+  <!-- Neden 3D: 2D tek yatay düzlem; 24° yokuşa ~0.9 m kala yüzeye çarpıp "duvar" sanır.
+       3D'de katmanlar arası eğimle zemin/yokuş ile engel ayrılır (km_perception).
+       Konum (23 Ekim, kullanıcı kararı): GÖVDENİN ÜSTÜ, taretin ÖNÜ; base_link'e sabit (taret/
+       namluyla dönmez). x=0.65: namlu ucu taret ekseni etrafında ~0.5 m yarıçap süpürüyor,
+       15 cm dışında kalsın; burun x=0.75. z=0.60: tavan (gövde üstü ~0.54) hemen üstü ->
+       yerden tasarım ~0.89 m (gövde ~10 cm çökük, ölçülen ~0.79).
+       16 katman, dikey ±15° (VLP-16 benzeri), yatay 270° (arkayı taret/namlu keser). Gerçek LiDAR
+       bilgileri gelince sadece bu argümanlar değişir. -->
+  <xacro:arg name="lidar_x" default="0.65"/>
+  <xacro:arg name="lidar_z" default="0.60"/>
+  <xacro:arg name="lidar_hfov" default="4.712"/>       <!-- 270° -->
+  <xacro:arg name="lidar_hsamples" default="541"/>     <!-- 0.5° yatay çözünürlük -->
+  <xacro:arg name="lidar_vfov" default="0.5236"/>      <!-- 30° (±15°) -->
+  <xacro:arg name="lidar_vsamples" default="16"/>      <!-- katman sayısı (2° aralık) -->
+  <xacro:arg name="lidar_min_range" default="0.15"/>
+  <xacro:arg name="lidar_max_range" default="20.0"/>
+  <xacro:arg name="lidar_rate" default="10"/>
+  <xacro:arg name="lidar_noise_std" default="0.01"/>   <!-- m -->
+
+  <link name="lidar_link">
+    <visual>
+      <geometry><cylinder radius="0.05" length="0.07"/></geometry>
+      <material name="lidar_black"><color rgba="0.1 0.1 0.1 1.0"/></material>
+    </visual>
+    <!-- Montaj braketi (sadece görsel): gövdenin ön üstü base_link z≈0.44, LiDAR altı 0.565;
+         braket olmadan LiDAR 12 cm havada görünüyordu. LiDAR'ın kendisi 0.18 m yüksekliğe kadar
+         uzanan braketin üstünde (gerçek araçta da LiDAR braketle takılır). -->
+    <visual>
+      <origin xyz="0 0 -0.125" rpy="0 0 0"/>
+      <geometry><box size="0.08 0.08 0.18"/></geometry>
+      <material name="lidar_bracket"><color rgba="0.25 0.25 0.25 1.0"/></material>
+    </visual>
+    <!-- collision YOK: ışınlar kendi gövdesine/braketine çarpmasın -->
+    <inertial>
+      <mass value="0.8"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001"/>
+    </inertial>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/><child link="lidar_link"/>
+    <origin xyz="$(arg lidar_x) 0 $(arg lidar_z)" rpy="0 0 0"/>
+  </joint>
+
+  <gazebo reference="lidar_link">
+    <material>Gazebo/DarkGrey</material>   <!-- URDF rengi Gazebo'da görünmüyor, varsayılan gri -->
+    <sensor name="lidar" type="ray">
+      <always_on>true</always_on>
+      <update_rate>$(arg lidar_rate)</update_rate>
+      <visualize>false</visualize>          <!-- 8.7k ışını çizmek GUI'yi yavaşlatır -->
+      <ray>
+        <scan>
+          <horizontal>
+            <samples>$(arg lidar_hsamples)</samples>
+            <resolution>1</resolution>
+            <min_angle>${-$(arg lidar_hfov) / 2}</min_angle>
+            <max_angle>${$(arg lidar_hfov) / 2}</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>$(arg lidar_vsamples)</samples>
+            <resolution>1</resolution>
+            <min_angle>${-$(arg lidar_vfov) / 2}</min_angle>
+            <max_angle>${$(arg lidar_vfov) / 2}</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>$(arg lidar_min_range)</min>
+          <max>$(arg lidar_max_range)</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>$(arg lidar_noise_std)</stddev>
+        </noise>
+      </ray>
+      <plugin name="lidar_plugin" filename="libgazebo_ros_ray_sensor.so">
+        <ros><remapping>~/out:=lidar/points</remapping></ros>
+        <output_type>sensor_msgs/PointCloud2</output_type>
+        <frame_name>lidar_link</frame_name>
+      </plugin>
+    </sensor>
+  </gazebo>
+</robot>

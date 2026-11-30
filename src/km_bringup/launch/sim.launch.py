@@ -16,10 +16,29 @@ from launch_ros.parameter_descriptions import ParameterValue
 SIM_TIME = {'use_sim_time': True}   # bütün node'lar Gazebo saatini kullanır
 
 
-def robot_state_publisher(context, xacro_files, controllers_yaml):
-    """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false dosya seçer)."""
+def with_lidar(given_xacro, lidar_xacro):
+    """Verilen araç dosyasının metninde sonar bloğunu (corner_sonar makrosu + 6 çağrı) LiDAR
+    include'u ile değiştirir. Dosya diskte DEĞİŞMEZ; araç modeli depoda paylaşılmadığı için
+    LiDAR'lı araç her açılışta bellekte üretilir."""
+    text = open(given_xacro, encoding='utf-8').read()
+    start = text.find('<xacro:macro name="corner_sonar"')
+    calls = [m.end() for m in re.finditer(r'<xacro:corner_sonar\b[^>]*/>', text)]
+    if start < 0 or len(calls) != 6:
+        macro = 'var' if start >= 0 else 'yok'
+        raise RuntimeError(f'{given_xacro}: sonar bloğu beklenen biçimde değil '
+                           f'(makro {macro}, {len(calls)} çağrı, 6 bekleniyor)')
+    return text[:start] + f'<xacro:include filename="{lidar_xacro}"/>' + text[calls[-1]:]
+
+
+def robot_state_publisher(context, given_xacro, lidar_xacro, controllers_yaml):
+    """xacro'yu launch argümanları belli olduktan SONRA işle (lidar:=true/false araç seçer)."""
     lidar = LaunchConfiguration('lidar').perform(context).lower() == 'true'
-    doc = xacro.process_file(xacro_files[lidar], mappings={'controllers_yaml': controllers_yaml})
+    mappings = {'controllers_yaml': controllers_yaml}
+    if lidar:
+        doc = xacro.parse(with_lidar(given_xacro, lidar_xacro))
+        xacro.process_doc(doc, mappings=mappings)
+    else:
+        doc = xacro.process_file(given_xacro, mappings=mappings)
     # Verilen dosya değişmez, sadece çıktı temizlenir: gazebo_ros2_control URDF'yi YAML
     # parametresi olarak okuyor ve yorum satırlarındaki ': ' gibi karakterlerde patlıyor.
     robot_description = re.sub(r'<!--.*?-->', '', doc.toxml(), flags=re.DOTALL)
@@ -37,12 +56,11 @@ def generate_launch_description():
     def config(name):
         return os.path.join(bringup_share, 'config', name)
 
-    # lidar:=true  -> km_description kopyası: sonarlar çıkarıldı, LiDAR eklendi (izinli)
+    # lidar:=true  -> verilen araç, sonarlar yerine km_description'daki 3D LiDAR (izinli)
     # lidar:=false -> verilen araç, olduğu gibi (sonarlı, LiDAR'sız)
-    xacro_files = {
-        True: os.path.join(get_package_share_directory('km_description'), 'urdf',
-                           'karamuhafiz_lidar.urdf.xacro'),
-        False: os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')}
+    given_xacro = os.path.join(base_share, 'urdf', 'karamuhafiz.urdf.xacro')
+    lidar_xacro = os.path.join(get_package_share_directory('km_description'), 'urdf',
+                               'lidar.urdf.xacro')
     world_file = os.path.join(base_share, 'worlds', 'teknofest_parkur.world')
     controllers_yaml = config('controllers.yaml')
 
@@ -68,7 +86,7 @@ def generate_launch_description():
         'gui', default_value='true', description='Gazebo penceresini aç (false: sadece fizik)'))
 
     rsp = OpaqueFunction(function=robot_state_publisher,
-                         args=[xacro_files, controllers_yaml])
+                         args=[given_xacro, lidar_xacro, controllers_yaml])
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
